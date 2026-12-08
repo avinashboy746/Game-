@@ -1,0 +1,6 @@
+{
+  "name": "DARK 3D",
+  "description": "An Android-friendly 3D open-world action exploration game built with Three.js, GLTF/GLB models, drivable vehicles, AI NPCs, and mobile touch controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

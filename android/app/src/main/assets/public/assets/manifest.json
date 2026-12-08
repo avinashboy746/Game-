@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-08T18:40:32.218Z",
+  "models": {
+    "player": {
+      "path": "/assets/models/characters/player.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Indian male protagonist rigged humanoid character"
+    },
+    "npc": {
+      "path": "/assets/models/npcs/citizen.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Roaming city citizen NPC"
+    },
+    "police_npc": {
+      "path": "/assets/models/police/officer.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Patrol police officer NPC"
+    },
+    "sedan": {
+      "path": "/assets/models/cars/sedan.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "City sedan vehicle"
+    },
+    "coupe": {
+      "path": "/assets/models/cars/coupe.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Sports coupe vehicle"
+    },
+    "suv": {
+      "path": "/assets/models/cars/suv.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Urban 4x4 SUV"
+    },
+    "hyper": {
+      "path": "/assets/models/cars/hyper.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Twin-turbine hypercar"
+    },
+    "police_car": {
+      "path": "/assets/models/police/cruiser.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Police interceptor cruiser"
+    },
+    "tree": {
+      "path": "/assets/models/trees/city_tree.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "City boulevard tree"
+    },
+    "weapon_sidearm": {
+      "path": "/assets/models/weapons/sidearm.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Sidearm prop mesh"
+    },
+    "weapon_rifle": {
+      "path": "/assets/models/weapons/rifle.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Carbine prop mesh"
+    }
+  },
+  "extraBuildings": [],
+  "extraEnvironment": [],
+  "animations": [],
+  "textures": []
+}
