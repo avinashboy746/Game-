@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildPlayerModel, buildVehicleModel } from '../game/gltfFactory';
+import { buildBikeModel, buildPlayerModel, buildVehicleModel } from '../game/gltfFactory';
 
-type ShowcaseModelId = 'protagonist' | 'hyper' | 'police';
+type ShowcaseModelId = 'protagonist' | 'hyper' | 'super_bike';
 
 interface ModelShowcase3DProps {
   className?: string;
@@ -32,7 +32,7 @@ export const ModelShowcase3D: React.FC<ModelShowcase3DProps> = ({ className = ''
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
+    renderer.toneMappingExposure = 1.2;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     container.appendChild(renderer.domElement);
@@ -55,12 +55,12 @@ export const ModelShowcase3D: React.FC<ModelShowcase3DProps> = ({ className = ''
     controls.maxDistance = 7.5;
     controls.target.set(0, 0.85, 0);
 
-    scene.add(new THREE.HemisphereLight(0x94a3b8, 0x18181b, 1.1));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    scene.add(new THREE.HemisphereLight(0xbbe1ff, 0x262933, 1.3));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.3);
     keyLight.position.set(4, 6, 5);
     scene.add(keyLight);
 
-    const crimsonRim = new THREE.DirectionalLight(0xdc2626, 1.8);
+    const crimsonRim = new THREE.DirectionalLight(0xdc2626, 1.6);
     crimsonRim.position.set(-4, 3, -4);
     scene.add(crimsonRim);
 
@@ -93,14 +93,17 @@ export const ModelShowcase3D: React.FC<ModelShowcase3DProps> = ({ className = ''
       const built =
         id === 'protagonist'
           ? buildPlayerModel()
-          : id === 'police'
-            ? buildVehicleModel('police')
+          : id === 'super_bike'
+            ? buildBikeModel('super_bike')
             : buildVehicleModel('hyper');
 
       currentGroup = built.scene;
-      if (id !== 'protagonist') {
+      if (id === 'hyper') {
         currentGroup.scale.setScalar(0.76);
         controls.target.set(0, 0.55, 0);
+      } else if (id === 'super_bike') {
+        currentGroup.scale.setScalar(1.05);
+        controls.target.set(0, 0.6, 0);
       } else {
         controls.target.set(0, 0.92, 0);
       }
@@ -168,7 +171,7 @@ export const ModelShowcase3D: React.FC<ModelShowcase3DProps> = ({ className = ''
           {[
             { id: 'protagonist' as const, label: 'Indian Protagonist' },
             { id: 'hyper' as const, label: 'Phantom Hypercar' },
-            { id: 'police' as const, label: 'Police Cruiser' },
+            { id: 'super_bike' as const, label: 'Ninja Superbike V4' },
           ].map((item) => (
             <button
               key={item.id}

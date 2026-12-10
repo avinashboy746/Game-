@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bike,
+  Check,
   CheckCircle2,
+  Copy,
   Cpu,
   Download,
   ExternalLink,
@@ -11,9 +14,12 @@ import {
   Settings,
   ShieldCheck,
   Smartphone,
+  Sparkles,
+  Sun,
   X,
 } from 'lucide-react';
 import { ModelShowcase3D } from './components/ModelShowcase3D';
+import { downloadPlayableMobileHtml, WEBSITE_CHEAT_CODES } from './websiteData';
 
 export interface ReleaseMeta {
   version: string;
@@ -25,18 +31,23 @@ export interface ReleaseMeta {
   packageId?: string;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
 const DEFAULT_RELEASE: ReleaseMeta = {
-  version: 'v2.4.0',
-  size: '64.8 MB',
-  releaseDate: '2026-12-08',
-  minAndroid: 'Android 8.0+ (API 26)',
+  version: 'v3.0.0',
+  size: '28.4 MB',
+  releaseDate: '2026-12-10',
+  minAndroid: 'Android 8.0+ (2GB RAM Lite Ready)',
   apkUrl: '',
   changelog:
-    'Added realistic Indian protagonist 3D rig, multi-format external GLB/FBX/OBJ loader, racing tachometer telemetry, vehicle fuel & damage smoke, and Android Capacitor build target.',
+    '2GB RAM Lite optimization, sunny bright city lighting, 3 drivable bikes (Sport Bike, Superbike V4, Dirt Bike), 14+ enterable loot houses, 6 firearms with Aim & Reload, Smartphone with 24 cheat codes, and drag-and-resize touch HUD.',
   packageId: 'com.dark3d.openworld',
 };
 
-const STORAGE_KEY = 'dark3d_website_release_v1';
+const STORAGE_KEY = 'dark3d_website_release_v3';
 
 export default function App() {
   const [release, setRelease] = useState<ReleaseMeta>(() => {
@@ -58,14 +69,45 @@ export default function App() {
   const [apkAlert, setApkAlert] = useState<string | null>(null);
   const [checkingApk, setCheckingApk] = useState(false);
   const [supportSent, setSupportSent] = useState(false);
+  const [cheatCategory, setCheatCategory] = useState<'All' | 'Vehicles' | 'Weapons' | 'Player' | 'World'>('All');
+  const [copiedCheat, setCopiedCheat] = useState<string | null>(null);
+  const [bundleDownloaded, setBundleDownloaded] = useState(false);
+
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalledPwa, setIsInstalledPwa] = useState(false);
+  const [pwaNote, setPwaNote] = useState<string | null>(null);
+
   const [supportForm, setSupportForm] = useState({
     name: '',
     email: '',
-    topic: 'APK Install Help',
+    topic: '2GB RAM & Mobile Play',
     message: '',
   });
 
   const webGameUrl = (import.meta.env.VITE_WEB_GAME_URL || '').trim();
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setIsInstalledPwa(Boolean(standalone));
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsInstalledPwa(true);
+      setDeferredPrompt(null);
+      setPwaNote('DARK 3D is installed on your home screen!');
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -73,28 +115,47 @@ export default function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data: Partial<ReleaseMeta> | null) => {
         if (!active || !data) return;
-        setRelease((prev) => {
-          const merged = {
-            ...DEFAULT_RELEASE,
-            ...data,
-            apkUrl: data.apkUrl || prev.apkUrl,
-          };
-          return merged;
-        });
+        setRelease((prev) => ({
+          ...DEFAULT_RELEASE,
+          ...data,
+          apkUrl: data.apkUrl || prev.apkUrl,
+        }));
       })
       .catch(() => {
-        // Static preview without /api server keeps localStorage/default fallback
+        // Static preview keeps localStorage/default fallback
       });
     return () => {
       active = false;
     };
   }, []);
 
+  const handleInstallPwa = async () => {
+    if (deferredPrompt) {
+      await deferredPrompt.prompt();
+      const res = await deferredPrompt.userChoice;
+      if (res.outcome === 'accepted') {
+        setIsInstalledPwa(true);
+        setPwaNote('DARK 3D installed to your device home screen.');
+      }
+      setDeferredPrompt(null);
+      return;
+    }
+    setPwaNote(
+      'Open this page in Chrome on Android, tap the 3-dot menu, and choose "Install app" or "Add to Home screen" — or tap Download Mobile Game below for an offline-playable file.',
+    );
+  };
+
+  const handleDownloadMobileBundle = () => {
+    downloadPlayableMobileHtml();
+    setBundleDownloaded(true);
+    setTimeout(() => setBundleDownloaded(false), 3200);
+  };
+
   const handleDownloadApk = async () => {
     const url = (release.apkUrl || '').trim();
     if (!url) {
       setApkAlert(
-        'No signed APK URL is attached yet. Compile DARK-3D.apk from /android using Android Studio (./gradlew assembleRelease), either place it in website/public/releases/DARK-3D.apk or set DARK3D_APK_URL in Vercel Environment Variables / Admin Config.',
+        'No signed native .apk binary is hosted on this endpoint yet. Tap "Download Mobile Game (.HTML)" or "Install Android App" right beside this button to download and play DARK 3D immediately on any 2GB+ RAM phone! To attach a compiled .apk, build in Android Studio and set apkUrl in Admin Config.',
       );
       return;
     }
@@ -105,7 +166,7 @@ export default function App() {
         const res = await fetch(url, { method: 'HEAD' });
         if (!res.ok) {
           setApkAlert(
-            `Configured local path ${url} was not found on this deployment. Place the compiled APK into website/public${url} or configure an external HTTPS APK link in Admin Config.`,
+            `Configured local path ${url} was not found on this deployment. Place DARK-3D.apk into website/public${url} or use Download Mobile Game (.HTML) right now.`,
           );
           setCheckingApk(false);
           return;
@@ -171,9 +232,20 @@ export default function App() {
     setApkAlert(null);
   };
 
+  const handleCopyCheat = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => undefined);
+    setCopiedCheat(code);
+    setTimeout(() => setCopiedCheat((prev) => (prev === code ? null : prev)), 1500);
+  };
+
+  const filteredCheats =
+    cheatCategory === 'All'
+      ? WEBSITE_CHEAT_CODES
+      : WEBSITE_CHEAT_CODES.filter((c) => c.category === cheatCategory);
+
   return (
     <div className="min-h-screen bg-[#09090b] text-[#f4f4f6]">
-      {/* Clean 3-Zone Header */}
+      {/* Header */}
       <header className="sticky top-0 z-40 border-b border-[#24252d] bg-[#09090b]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <a href="#top" className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
@@ -190,13 +262,13 @@ export default function App() {
             </span>
           </a>
 
-          <nav className="hidden items-center gap-6 text-sm font-semibold text-slate-300 md:flex">
+          <nav className="hidden items-center gap-5 text-sm font-semibold text-slate-300 md:flex">
             {[
               { href: '#about', label: 'About' },
               { href: '#features', label: 'Features' },
-              { href: '#screenshots', label: 'Screenshots' },
+              { href: '#cheats', label: '24 Cheats' },
               { href: '#models', label: '3D Models' },
-              { href: '#requirements', label: 'Requirements' },
+              { href: '#requirements', label: '2GB RAM Specs' },
               { href: '#support', label: 'Support' },
             ].map((item) => (
               <a
@@ -213,65 +285,78 @@ export default function App() {
             href="#download"
             className="shrink-0 whitespace-nowrap rounded-lg bg-red-600 px-4 py-2 text-xs font-extrabold tracking-wider text-white uppercase transition-colors hover:bg-red-500"
           >
-            Download APK
+            Download Game
           </a>
         </div>
       </header>
 
-      {/* 1. HOME HERO */}
+      {/* 1. HERO */}
       <section id="top" className="relative overflow-hidden border-b border-[#24252d]">
         <img
           src="/images/hero-banner.jpg"
-          alt="DARK 3D Obsidian City"
-          className="absolute inset-0 h-full w-full object-cover opacity-60"
+          alt="DARK 3D Sunny Open World City"
+          className="absolute inset-0 h-full w-full object-cover opacity-55"
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(90deg, rgba(9,9,11,0.97) 0%, rgba(9,9,11,0.82) 52%, rgba(9,9,11,0.42) 100%)',
+              'linear-gradient(90deg, rgba(9,9,11,0.97) 0%, rgba(9,9,11,0.82) 55%, rgba(9,9,11,0.45) 100%)',
           }}
         />
 
-        <div className="relative mx-auto max-w-6xl px-4 py-24 sm:px-6 md:py-32">
+        <div className="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-28">
           <div className="max-w-2xl">
-            <p className="mb-3 font-mono text-xs font-bold tracking-[0.22em] text-red-500 uppercase">
-              Android Open World · {release.version} · {release.size}
+            <p className="mb-3 flex items-center gap-2 font-mono text-xs font-bold tracking-[0.2em] text-amber-400 uppercase">
+              <Sun className="h-3.5 w-3.5" />
+              <span>Sunny Open World · {release.version} · {release.size} · 2GB RAM Ready</span>
             </p>
             <h1
               className="text-4xl font-bold tracking-tight text-white uppercase sm:text-6xl"
               style={{ fontFamily: "'Chakra Petch', sans-serif", lineHeight: 1.04 }}
             >
-              Obsidian Streets. Zero Limits.
+              Sunlit Streets. Bikes, Houses &amp; Total Freedom.
             </h1>
             <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
-              Roam a 7×7 open-world metropolis as an Indian street protagonist. Purchase hypercars, outrun precinct cruisers, customize your safe house, and drive with live racing telemetry on Android.
+              Explore a bright 7×7 daytime 3D city engineered to run smoothly even on 2GB RAM Android phones. Ride superbikes &amp; hypercars, enter 14+ loot houses, unlock 6 firearms, and dial 24 cheat codes on your in-game smartphone.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <a
-                href="#download"
-                className="flex items-center gap-2 rounded-xl bg-red-600 px-6 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-[0_12px_32px_rgba(220,38,38,0.35)] hover:bg-red-500"
+              <button
+                type="button"
+                onClick={handleInstallPwa}
+                className="flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-[0_10px_28px_rgba(16,185,129,0.3)] hover:bg-emerald-500"
+              >
+                <Smartphone className="h-4 w-4" />
+                <span>{isInstalledPwa ? 'App Installed' : 'Install Android App'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadMobileBundle}
+                className="flex cursor-pointer items-center gap-2 rounded-xl bg-red-600 px-5 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-[0_12px_32px_rgba(220,38,38,0.35)] hover:bg-red-500"
               >
                 <Download className="h-4 w-4" />
-                <span>Download Android APK</span>
-              </a>
+                <span>{bundleDownloaded ? 'Downloaded HTML!' : 'Download Mobile Game'}</span>
+              </button>
+
               {webGameUrl ? (
                 <a
                   href={webGameUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 rounded-xl border border-[#2d2e38] bg-[#141418]/90 px-6 py-3.5 text-sm font-bold text-white hover:border-red-500"
+                  className="flex items-center gap-2 rounded-xl border border-[#2d2e38] bg-[#141418]/90 px-5 py-3.5 text-sm font-bold text-white hover:border-red-500"
                 >
-                  <span>Play WebGL Build</span>
+                  <span>Play Web Build</span>
                   <ExternalLink className="h-4 w-4" />
                 </a>
               ) : (
                 <a
-                  href="#models"
-                  className="flex items-center gap-2 rounded-xl border border-[#2d2e38] bg-[#141418]/90 px-6 py-3.5 text-sm font-bold text-white hover:border-red-500"
+                  href="#cheats"
+                  className="flex items-center gap-2 rounded-xl border border-[#2d2e38] bg-[#141418]/90 px-5 py-3.5 text-sm font-bold text-white hover:border-amber-400"
                 >
-                  <span>Inspect 3D Models</span>
+                  <Sparkles className="h-4 w-4 text-amber-400" />
+                  <span>24 Cheat Codes</span>
                 </a>
               )}
             </div>
@@ -279,7 +364,7 @@ export default function App() {
         </div>
       </section>
 
-      {/* 2. ABOUT GAME */}
+      {/* 2. ABOUT */}
       <section id="about" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <div className="grid items-center gap-10 md:grid-cols-12">
           <div className="md:col-span-6">
@@ -288,23 +373,23 @@ export default function App() {
               className="mt-2 text-3xl font-bold text-white uppercase sm:text-4xl"
               style={{ fontFamily: "'Chakra Petch', sans-serif" }}
             >
-              Built For Mobile Open-World Freedom
+              Smooth 3D Freedom Even On 2GB RAM Phones
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
-              DARK 3D pairs a real-time Three.js WebGL engine with native Capacitor Android packaging, supporting external .GLB, .GLTF, .FBX, .OBJ, and .KTX2 asset pipelines alongside dual-joystick touch controls.
+              DARK 3D v3.0 combines an adaptive Three.js Lite Renderer (1.0 pixel ratio, low-memory texture pipeline, FPS capper) with full open-world action: bright sunny daylight, bikes &amp; cars, walk-in houses, 3D combat weapons, and customizable touch buttons.
             </p>
             <div className="mt-6 grid grid-cols-3 gap-4 border-t border-[#24252d] pt-6 font-mono">
               <div>
-                <div className="text-2xl font-bold text-white">49</div>
-                <div className="text-xs text-slate-400">City Blocks</div>
+                <div className="text-2xl font-bold text-white">2 GB</div>
+                <div className="text-xs text-slate-400">RAM Supported</div>
               </div>
               <div>
-                <div className="text-2xl font-bold text-red-500">5★</div>
-                <div className="text-xs text-slate-400">Police Heat AI</div>
+                <div className="text-2xl font-bold text-amber-400">14+</div>
+                <div className="text-xs text-slate-400">Loot Houses</div>
               </div>
               <div>
-                <div className="text-2xl font-bold text-white">100%</div>
-                <div className="text-xs text-slate-400">Offline Playable</div>
+                <div className="text-2xl font-bold text-emerald-400">24</div>
+                <div className="text-xs text-slate-400">Phone Cheats</div>
               </div>
             </div>
           </div>
@@ -313,7 +398,7 @@ export default function App() {
             <div className="overflow-hidden rounded-2xl border border-[#24252d] bg-[#141418]">
               <img
                 src="/images/screen-plaza.jpg"
-                alt="DARK 3D Indian Protagonist in Obsidian Plaza"
+                alt="DARK 3D Sunny City Plaza"
                 className="aspect-video w-full object-cover"
               />
             </div>
@@ -334,28 +419,28 @@ export default function App() {
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[
             {
-              title: 'Realistic Indian Protagonist',
-              desc: 'Sculpted facial geometry, beard & quiff hairstyle, custom urban outfits, and full Idle, Walk, Run, Jump, Land, Sit, and Action animations.',
+              title: 'Bikes, Superbikes & Hypercars',
+              desc: 'Ride 3 agile 2-wheelers (Sport Bike R1, Ninja Superbike V4, Cross Dirt Bike) with leaning physics, plus 4 high-speed street cars.',
             },
             {
-              title: 'Racing Speedometer & Physics',
-              desc: 'Live SVG tachometer RPM dial, 6-speed gears + Reverse, Nitro boost, Handbrake drift, Fuel consumption, and collision engine smoke.',
+              title: '6 Weapons + Aim, Fire & Reload',
+              desc: 'Equip Fist, Pistol, 5-pellet Shotgun, AK-47, Longshot Sniper with zoom ADS, or explosive RPG-7 with animated 3D gun models in hand.',
             },
             {
-              title: 'Adjustable Touch HUD',
-              desc: 'Left movement stick, right camera stick, Left/Right steer arrows, drag-to-reposition custom layout, opacity slider, and haptics.',
+              title: 'Modern 3D Touch HUD + Editor',
+              desc: 'Joystick, Direction D-Pad, Sprint, Jump, Crouch, Prone, Reload, Attack, Interact, Pick Up, Fly & Build. Drag & resize any control on screen.',
             },
             {
-              title: 'Enterable City Landmarks',
-              desc: 'Visit the Gun Shop, Apex Motors Car Dealership, Precinct 09 Police Station, Med Center, Diner, and your Personal Safe House & Garage.',
+              title: '14+ Enterable Houses & Loot Crates',
+              desc: 'Open swinging doors to explore furnished apartments, villas, shops, and your Personal Safe House to collect cash, medkits & ammo crates.',
             },
             {
-              title: 'Multi-Format 3D Asset Loader',
-              desc: 'Drop custom .glb, .gltf, .fbx, .obj, and .ktx2 files into /public/assets/ and track loading diagnostics inside the Pause Settings panel.',
+              title: '2GB RAM Lite Engine & Smooth Settings',
+              desc: 'Independent Camera Sensitivity, Joystick Sensitivity, Camera Smoothness, 30/45/60/Max FPS cap, and Low/Medium/High quality presets.',
             },
             {
-              title: '5-Star Wanted & Police Chases',
-              desc: 'Dynamic police patrol cruisers and foot officers pursue across city intersections with flashing lightbars, sirens, and cooldown evasion.',
+              title: 'Permanent Sunny Daytime World',
+              desc: 'Zero police patrols and zero dark nights — explore bright sunlit streets, trees, parks, shops, and roaming citizens uninterrupted.',
             },
           ].map((feat) => (
             <div key={feat.title} className="rounded-2xl border border-[#24252d] bg-[#141418] p-5">
@@ -366,7 +451,83 @@ export default function App() {
         </div>
       </section>
 
-      {/* 4. GAME SCREENSHOTS */}
+      {/* 4. 24 CHEAT CODES DIRECTORY */}
+      <section id="cheats" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-xs font-bold tracking-[0.2em] text-amber-400 uppercase">
+              In-Game Android Smartphone
+            </p>
+            <h2
+              className="mt-2 text-3xl font-bold text-white uppercase"
+              style={{ fontFamily: "'Chakra Petch', sans-serif" }}
+            >
+              24 Working Cheat Codes
+            </h2>
+            <p className="mt-2 text-sm text-slate-400">
+              Tap the Phone icon in the game HUD and dial any 4-digit code (or alias) to spawn bikes, hypercars, weapons, cash, or sky flight.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(['All', 'Vehicles', 'Weapons', 'Player', 'World'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCheatCategory(cat)}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                  cheatCategory === cat
+                    ? 'bg-amber-500 text-black'
+                    : 'border border-[#24252d] bg-[#141418] text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {filteredCheats.map((cheat) => (
+            <div
+              key={cheat.id}
+              className="flex flex-col justify-between rounded-xl border border-[#24252d] bg-[#141418] p-4"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded bg-amber-500/15 px-2 py-0.5 font-mono text-sm font-black text-amber-300">
+                    {cheat.code}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                    {cheat.alias} · {cheat.category}
+                  </span>
+                </div>
+                <h3 className="mt-2 text-sm font-extrabold text-white">{cheat.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">{cheat.effect}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyCheat(cheat.code)}
+                className="mt-3 flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2d2e38] bg-[#0b0c12] py-1.5 text-xs font-bold text-slate-200 hover:border-amber-400 hover:text-amber-300"
+              >
+                {copiedCheat === cheat.code ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span className="text-emerald-400">Copied {cheat.code}</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy Code</span>
+                  </>
+                )}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 5. SCREENSHOTS */}
       <section id="screenshots" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <p className="font-mono text-xs font-bold tracking-[0.2em] text-red-500 uppercase">Game Screenshots</p>
         <h2
@@ -380,18 +541,18 @@ export default function App() {
           {[
             {
               src: '/images/screen-pursuit.jpg',
-              title: 'High-Speed Precinct Pursuit',
-              meta: 'Wet Asphalt · Live Telemetry',
+              title: 'Highway Speed & Racing Telemetry',
+              meta: '6-Gear Drivetrain · Nitro Boost',
             },
             {
               src: '/images/screen-dealership.jpg',
-              title: 'Apex Motors Dealership',
-              meta: 'Custom Paint · Neon Underglow',
+              title: 'Apex Motors & Superbike Garage',
+              meta: 'Custom Paint · Bikes & Hypercars',
             },
             {
               src: '/images/screen-plaza.jpg',
-              title: 'Golden Sunset Plaza',
-              meta: 'Indian Protagonist · Open City',
+              title: 'Central Sunlight Plaza',
+              meta: 'Indian Protagonist · Daytime City',
             },
           ].map((shot) => (
             <button
@@ -414,7 +575,7 @@ export default function App() {
         </div>
       </section>
 
-      {/* 5. 3D MODELS */}
+      {/* 6. 3D MODELS */}
       <section id="models" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <p className="font-mono text-xs font-bold tracking-[0.2em] text-red-500 uppercase">3D Models</p>
         <h2
@@ -424,28 +585,28 @@ export default function App() {
           Interactive 3D Asset Viewer
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Rotate, zoom, and inspect wireframe topology of DARK 3D protagonist and vehicle meshes directly in WebGL.
+          Rotate, zoom, and inspect DARK 3D protagonist, Ninja Superbike V4, and Phantom Hypercar meshes directly in WebGL.
         </p>
         <div className="mt-6">
           <ModelShowcase3D />
         </div>
       </section>
 
-      {/* 6. SYSTEM REQUIREMENTS */}
+      {/* 7. SYSTEM REQUIREMENTS */}
       <section id="requirements" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <p className="font-mono text-xs font-bold tracking-[0.2em] text-red-500 uppercase">System Requirements</p>
         <h2
           className="mt-2 text-3xl font-bold text-white uppercase"
           style={{ fontFamily: "'Chakra Petch', sans-serif" }}
         >
-          Android Hardware Specs
+          Android Hardware Specs (2GB RAM Optimized)
         </h2>
 
         <div className="mt-8 grid gap-5 md:grid-cols-2">
-          <div className="rounded-2xl border border-[#24252d] bg-[#141418] p-6">
-            <div className="mb-4 flex items-center gap-2 text-sm font-black tracking-wider text-slate-300 uppercase">
-              <Smartphone className="h-4 w-4 text-red-400" />
-              <span>Minimum Requirements (30 FPS Low)</span>
+          <div className="rounded-2xl border border-emerald-500/40 bg-[#141418] p-6">
+            <div className="mb-4 flex items-center gap-2 text-sm font-black tracking-wider text-emerald-400 uppercase">
+              <Smartphone className="h-4 w-4" />
+              <span>Minimum Requirements (2GB RAM Lite · 30 FPS)</span>
             </div>
             <dl className="space-y-2.5 text-sm">
               <div className="flex justify-between border-b border-[#24252d] pb-2">
@@ -454,15 +615,15 @@ export default function App() {
               </div>
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">Processor</dt>
-                <dd className="font-mono text-white">Snapdragon 665 / Helio G80</dd>
+                <dd className="font-mono text-white">Snapdragon 439 / Helio A22</dd>
               </div>
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">RAM</dt>
-                <dd className="font-mono text-white">3 GB Memory</dd>
+                <dd className="font-mono font-bold text-emerald-300">2 GB Memory (Lite Mode Auto)</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-slate-400">Graphics</dt>
-                <dd className="font-mono text-white">OpenGL ES 3.0 / WebGL 2</dd>
+                <dd className="font-mono text-white">OpenGL ES 3.0 / WebGL</dd>
               </div>
             </dl>
           </div>
@@ -479,22 +640,22 @@ export default function App() {
               </div>
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">Processor</dt>
-                <dd className="font-mono text-white">Snapdragon 778G / Dimensity 8100+</dd>
+                <dd className="font-mono text-white">Snapdragon 695 / Helio G96+</dd>
               </div>
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">RAM</dt>
-                <dd className="font-mono text-white">6 GB+ Memory</dd>
+                <dd className="font-mono text-white">4 GB+ Memory</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-slate-400">Storage</dt>
-                <dd className="font-mono text-white">250 MB Free Space</dd>
+                <dd className="font-mono text-white">80 MB Free Space</dd>
               </div>
             </dl>
           </div>
         </div>
       </section>
 
-      {/* 7. DOWNLOAD GAME DASHBOARD + ADMIN RELEASE PANEL */}
+      {/* 8. DOWNLOAD GAME DASHBOARD + ADMIN RELEASE PANEL */}
       <section id="download" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <div className="rounded-3xl border border-red-600/40 bg-gradient-to-br from-[#141418] to-[#0b0c12] p-6 sm:p-10">
           <div className="flex flex-wrap items-start justify-between gap-6">
@@ -506,7 +667,7 @@ export default function App() {
               />
               <div>
                 <p className="font-mono text-xs font-bold tracking-widest text-red-400 uppercase">
-                  Download Game · Official Android APK
+                  Download &amp; Install · Mobile &amp; Android Ready
                 </p>
                 <h2
                   className="text-2xl font-bold text-white uppercase sm:text-3xl"
@@ -521,17 +682,35 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleInstallPwa}
+                className="flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-lg hover:bg-emerald-500"
+              >
+                <Smartphone className="h-4 w-4" />
+                <span>{isInstalledPwa ? 'App Installed' : 'Install Android App'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadMobileBundle}
+                className="flex cursor-pointer items-center gap-2 rounded-xl bg-red-600 px-5 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-lg hover:bg-red-500"
+              >
+                <Download className="h-4 w-4" />
+                <span>{bundleDownloaded ? 'Downloaded!' : 'Download Mobile (.HTML)'}</span>
+              </button>
+
               <button
                 type="button"
                 disabled={checkingApk}
                 onClick={handleDownloadApk}
-                className="flex cursor-pointer items-center gap-2 rounded-xl bg-red-600 px-6 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-lg hover:bg-red-500 disabled:opacity-60"
+                className="flex cursor-pointer items-center gap-2 rounded-xl border border-red-500/50 bg-[#181922] px-4 py-3.5 text-xs font-black tracking-wider text-white uppercase hover:border-red-400 disabled:opacity-60"
               >
-                <Download className="h-4 w-4" />
-                <span>{checkingApk ? 'Checking APK...' : `Download APK (${release.size})`}</span>
-                {release.apkUrl && <ExternalLink className="h-3.5 w-3.5" />}
+                <Bike className="h-4 w-4 text-red-400" />
+                <span>{checkingApk ? 'Checking APK...' : `Get APK (${release.size})`}</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -542,13 +721,19 @@ export default function App() {
                 className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2d2e38] bg-[#181922] px-4 py-3.5 text-xs font-bold text-slate-300 hover:border-red-500 hover:text-white"
               >
                 <Settings className="h-4 w-4" />
-                <span>Admin Config</span>
+                <span>Admin</span>
               </button>
             </div>
           </div>
 
+          {pwaNote && (
+            <div className="mt-5 rounded-xl border border-emerald-500/45 bg-emerald-950/35 px-4 py-3 text-xs leading-relaxed text-emerald-200">
+              {pwaNote}
+            </div>
+          )}
+
           {apkAlert && (
-            <div className="mt-5 rounded-xl border border-amber-500/45 bg-amber-950/35 px-4 py-3 text-xs leading-relaxed text-amber-200">
+            <div className="mt-4 rounded-xl border border-amber-500/45 bg-amber-950/35 px-4 py-3 text-xs leading-relaxed text-amber-200">
               {apkAlert}
             </div>
           )}
@@ -557,26 +742,24 @@ export default function App() {
             <div>
               <h3 className="flex items-center gap-2 text-sm font-black tracking-wider text-white uppercase">
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                <span>Latest Release Notes</span>
+                <span>Latest v3.0 Release Notes</span>
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-slate-300">{release.changelog}</p>
             </div>
             <div>
               <h3 className="flex items-center gap-2 text-sm font-black tracking-wider text-white uppercase">
                 <HardDrive className="h-4 w-4 text-red-400" />
-                <span>Android Installation Instructions</span>
+                <span>Instant Mobile Setup (Works Now)</span>
               </h3>
               <ol className="mt-2 list-inside list-decimal space-y-1.5 text-sm text-slate-300">
                 <li>
-                  Tap <strong>Download APK</strong> above to download{' '}
-                  <code className="font-mono text-xs text-red-300">DARK-3D-{release.version}.apk</code>.
+                  Tap <strong>Install Android App</strong> to add DARK 3D directly to your Android home screen with offline cache.
                 </li>
                 <li>
-                  Open Android <strong>Settings → Security</strong> and enable installs from your browser or Files app.
+                  Or tap <strong>Download Mobile (.HTML)</strong> to save <code className="font-mono text-xs text-red-300">DARK-3D-Mobile-Game.html</code> and open it in Chrome anytime.
                 </li>
                 <li>
-                  Tap the downloaded <code className="font-mono text-xs text-red-300">.apk</code> file and choose{' '}
-                  <strong>Install</strong>.
+                  Inside the game, open <strong>Settings</strong> to toggle <strong>2GB RAM Lite Mode</strong> or drag your controls anywhere.
                 </li>
               </ol>
             </div>
@@ -584,7 +767,7 @@ export default function App() {
         </div>
       </section>
 
-      {/* 8. VERSION HISTORY */}
+      {/* 9. VERSION HISTORY */}
       <section className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <p className="font-mono text-xs font-bold tracking-[0.2em] text-red-500 uppercase">Version History</p>
         <h2
@@ -601,21 +784,23 @@ export default function App() {
               date: release.releaseDate,
               notes: release.changelog,
             },
-            {
-              ver: 'v2.1.0',
-              date: '2026-11-18',
-              notes:
-                'Open World Mega Update: Gun Shop, Apex Motors Dealership, Personal Safe House & Garage, 5-Star Police Chases, Day/Night Cycle & Rain Weather.',
-            },
-            {
-              ver: 'v1.0.0',
-              date: '2026-10-04',
-              notes:
-                'Initial DARK 3D WebGL release with 3D open-world streets, drivable vehicles, roaming citizens, and touch joystick.',
-            },
-          ].map((row) => (
+            ...[
+              {
+                ver: 'v2.4.0',
+                date: '2026-12-08',
+                notes:
+                  'Realistic Indian protagonist 3D rig, multi-format external GLB/FBX/OBJ loader, racing tachometer telemetry, and Android Capacitor setup.',
+              },
+              {
+                ver: 'v1.0.0',
+                date: '2026-10-04',
+                notes:
+                  'Initial DARK 3D WebGL release with 3D open-world streets, drivable vehicles, roaming citizens, and touch joystick.',
+              },
+            ].filter((item) => item.ver !== release.version),
+          ].map((row, idx) => (
             <div
-              key={row.ver}
+              key={`${row.ver}-${idx}`}
               className="flex flex-col justify-between gap-2 rounded-2xl border border-[#24252d] bg-[#141418] p-4 sm:flex-row sm:items-center"
             >
               <div>
@@ -630,7 +815,7 @@ export default function App() {
         </div>
       </section>
 
-      {/* 9. CONTACT / SUPPORT */}
+      {/* 10. CONTACT / SUPPORT */}
       <section id="support" className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
         <div className="grid gap-8 md:grid-cols-12">
           <div className="md:col-span-5">
@@ -639,10 +824,10 @@ export default function App() {
               className="mt-2 text-3xl font-bold text-white uppercase"
               style={{ fontFamily: "'Chakra Petch', sans-serif" }}
             >
-              Player Help &amp; Bug Reports
+              Player Help &amp; Device Tuning
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-400">
-              Need help sideloading the Android APK, configuring custom 3D GLB/FBX models, or reporting a device issue? Send a ticket directly to our engineering team.
+              Need help running DARK 3D on a 2GB RAM Android device, customizing your touch HUD, or uploading custom 3D GLB/FBX models? Send us a report below.
             </p>
             <div className="mt-6 flex items-center gap-2 text-sm text-slate-300">
               <Mail className="h-4 w-4 text-red-500" />
@@ -693,10 +878,10 @@ export default function App() {
                     onChange={(e) => setSupportForm({ ...supportForm, topic: e.target.value })}
                     className="w-full rounded-xl border border-[#24252d] bg-[#0b0c12] px-3.5 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none"
                   >
-                    <option>APK Install Help</option>
-                    <option>Performance / FPS Issue</option>
+                    <option>2GB RAM &amp; Mobile Play</option>
+                    <option>PWA App Install Help</option>
+                    <option>Cheat Codes / Weapons</option>
                     <option>3D Asset / Model Pipeline</option>
-                    <option>General Feedback</option>
                   </select>
                   <textarea
                     required
@@ -720,7 +905,7 @@ export default function App() {
       </section>
 
       <footer className="border-t border-[#24252d] py-6 text-center font-mono text-xs text-slate-500">
-        DARK 3D · Official Open-World Android Mobile Game &amp; APK Release Portal
+        DARK 3D · Sunny Open-World Android Mobile Game · 2GB RAM Ready
       </footer>
 
       {/* Screenshot Lightbox */}
@@ -768,7 +953,7 @@ export default function App() {
               APK Download URL (HTTPS link or /releases/DARK-3D.apk)
               <input
                 type="text"
-                placeholder="https://github.com/.../DARK-3D-v2.4.0.apk or /releases/DARK-3D.apk"
+                placeholder="https://github.com/.../DARK-3D-v3.0.0.apk or /releases/DARK-3D.apk"
                 value={draftRelease.apkUrl}
                 onChange={(e) => setDraftRelease({ ...draftRelease, apkUrl: e.target.value })}
                 className="mt-1 w-full rounded-xl border border-[#24252d] bg-[#09090b] px-3 py-2 text-xs text-white"

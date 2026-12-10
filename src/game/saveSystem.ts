@@ -1,6 +1,7 @@
-import type { GameSettings, HudButtonOffsets, SaveData } from './types';
+import { WEAPON_CATALOG } from './catalog';
+import type { GameSettings, HudButtonOffsets, SaveData, WeaponAmmoRecord } from './types';
 
-const SAVE_STORAGE_KEY = 'dark3d_mega_save_v2';
+const SAVE_STORAGE_KEY = 'dark3d_mega_save_v3';
 
 export const DEFAULT_BUTTON_OFFSETS: HudButtonOffsets = {
   leftPadX: 0,
@@ -9,32 +10,49 @@ export const DEFAULT_BUTTON_OFFSETS: HudButtonOffsets = {
   rightPadY: 0,
   camStickX: 0,
   camStickY: 0,
+  hotbarX: 0,
+  hotbarY: 0,
+  topToolsX: 0,
+  topToolsY: 0,
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
   muted: false,
-  musicVolume: 0.55,
+  musicVolume: 0.5,
   sfxVolume: 0.75,
-  quality: 'high',
+  quality: 'medium',
   shadows: true,
-  resolutionScale: 1.0,
+  resolutionScale: 0.9,
   cameraSensitivity: 1.0,
+  joystickSensitivity: 1.0,
+  cameraSmoothness: 0.75,
+  fpsCap: 60,
+  lowRamMode: false,
   buttonScale: 1.0,
-  hudOpacity: 0.92,
+  hudOpacity: 0.94,
   hapticsEnabled: true,
+  showDirectionPad: false,
   hudLayout: 'default',
   buttonOffsets: { ...DEFAULT_BUTTON_OFFSETS },
   weather: 'clear',
-  dayCycleSpeed: 1.0,
 };
+
+function createDefaultWeaponAmmo(): Record<string, WeaponAmmoRecord> {
+  const rec: Record<string, WeaponAmmoRecord> = {};
+  for (const w of WEAPON_CATALOG) {
+    rec[w.id] = { inClip: w.clipSize, reserve: w.maxReserve };
+  }
+  return rec;
+}
 
 export function createDefaultSaveData(): SaveData {
   return {
-    version: 3,
-    money: 2200,
+    version: 4,
+    money: 2800,
     lastDailyClaimDate: '',
-    ownedItems: ['pulse_pistol'],
-    equippedItem: 'pulse_pistol',
+    ownedItems: ['fist', 'pistol'],
+    equippedItem: 'pistol',
+    weaponAmmo: createDefaultWeaponAmmo(),
     houseStorageItems: [],
     unlockedFurniture: ['bed', 'sofa', 'storage'],
     ownedCars: [
@@ -42,6 +60,12 @@ export function createDefaultSaveData(): SaveData {
         modelId: 'obsidian_sedan',
         paintHex: 0x1e293b,
         accentHex: 0x38bdf8,
+        speedLevel: 1,
+      },
+      {
+        modelId: 'sport_bike',
+        paintHex: 0xdc2626,
+        accentHex: 0xfbbf24,
         speedLevel: 1,
       },
     ],
@@ -54,7 +78,6 @@ export function createDefaultSaveData(): SaveData {
     },
     playerPos: { x: 0, y: 0.11, z: 16, yaw: Math.PI },
     completedMissions: 0,
-    timeOfDay: 17.5, // Golden dusk start
     settings: {
       ...DEFAULT_SETTINGS,
       buttonOffsets: { ...DEFAULT_BUTTON_OFFSETS },
@@ -68,11 +91,14 @@ export function loadSaveData(): SaveData {
     if (!raw) return createDefaultSaveData();
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     const def = createDefaultSaveData();
+    const owned = Array.isArray(parsed.ownedItems) ? parsed.ownedItems : def.ownedItems;
+    if (!owned.includes('fist')) owned.unshift('fist');
     return {
       ...def,
       ...parsed,
       customization: { ...def.customization, ...(parsed.customization || {}) },
       playerPos: { ...def.playerPos, ...(parsed.playerPos || {}) },
+      weaponAmmo: { ...def.weaponAmmo, ...(parsed.weaponAmmo || {}) },
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings || {}),
@@ -82,7 +108,7 @@ export function loadSaveData(): SaveData {
         },
       },
       ownedCars: Array.isArray(parsed.ownedCars) && parsed.ownedCars.length > 0 ? parsed.ownedCars : def.ownedCars,
-      ownedItems: Array.isArray(parsed.ownedItems) ? parsed.ownedItems : def.ownedItems,
+      ownedItems: owned,
       houseStorageItems: Array.isArray(parsed.houseStorageItems) ? parsed.houseStorageItems : [],
     };
   } catch {

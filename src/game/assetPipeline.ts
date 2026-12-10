@@ -6,16 +6,26 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import {
+  buildBikeModel,
   buildNpcModel,
   buildPlayerModel,
-  buildPoliceNpcModel,
   buildTreeModel,
   buildVehicleModel,
   type BuiltModelAsset,
 } from './gltfFactory';
 import type { AssetDiagnosticItem } from './types';
 
-export type ModelKey = 'player' | 'npc' | 'police_npc' | 'sedan' | 'coupe' | 'suv' | 'hyper' | 'police' | 'tree';
+export type ModelKey =
+  | 'player'
+  | 'npc'
+  | 'sedan'
+  | 'coupe'
+  | 'suv'
+  | 'hyper'
+  | 'sport_bike'
+  | 'super_bike'
+  | 'dirt_bike'
+  | 'tree';
 
 export interface ManifestModelEntry {
   path: string;
@@ -100,7 +110,6 @@ async function tryLoadExternalModel(
 ): Promise<{ gltf: GLTF; meshes: number; format: string }> {
   const ext = (url.split('.').pop() || formatHint || 'glb').toLowerCase();
 
-  // Check if file exists and is not an HTML fallback (Vite SPA fallback guard!)
   const headRes = await fetch(url, { method: 'HEAD' });
   if (!headRes.ok) {
     throw new Error(`HTTP ${headRes.status} (${url} not uploaded yet)`);
@@ -165,7 +174,6 @@ export async function loadGltfGameAssets(
   const objLoader = new OBJLoader();
   const loaders = { gltfLoader, fbxLoader, objLoader };
 
-  // Fetch /assets/manifest.json
   let manifestModels: Record<string, ManifestModelEntry> = {};
   let manifestExtrasBuildings: Array<{ path: string; x?: number; z?: number; yaw?: number; scale?: number }> = [];
   let manifestExtrasEnv: Array<{ path: string; x?: number; z?: number; yaw?: number; scale?: number }> = [];
@@ -225,11 +233,25 @@ export async function loadGltfGameAssets(
       builder: () => buildVehicleModel('hyper'),
     },
     {
-      key: 'police',
-      manifestKey: 'police_car',
-      defaultPath: '/assets/models/police/cruiser.glb',
-      label: 'Loading police/cruiser.glb...',
-      builder: () => buildVehicleModel('police'),
+      key: 'sport_bike',
+      manifestKey: 'sport_bike',
+      defaultPath: '/assets/models/cars/sport_bike.glb',
+      label: 'Loading bikes/sport_bike.glb...',
+      builder: () => buildBikeModel('sport_bike'),
+    },
+    {
+      key: 'super_bike',
+      manifestKey: 'super_bike',
+      defaultPath: '/assets/models/cars/super_bike.glb',
+      label: 'Loading bikes/super_bike.glb...',
+      builder: () => buildBikeModel('super_bike'),
+    },
+    {
+      key: 'dirt_bike',
+      manifestKey: 'dirt_bike',
+      defaultPath: '/assets/models/cars/dirt_bike.glb',
+      label: 'Loading bikes/dirt_bike.glb...',
+      builder: () => buildBikeModel('dirt_bike'),
     },
     {
       key: 'npc',
@@ -237,13 +259,6 @@ export async function loadGltfGameAssets(
       defaultPath: '/assets/models/npcs/citizen.glb',
       label: 'Loading npcs/citizen.glb...',
       builder: buildNpcModel,
-    },
-    {
-      key: 'police_npc',
-      manifestKey: 'police_npc',
-      defaultPath: '/assets/models/police/officer.glb',
-      label: 'Loading police/officer.glb...',
-      builder: buildPoliceNpcModel,
     },
     {
       key: 'tree',
@@ -287,7 +302,6 @@ export async function loadGltfGameAssets(
     glbBuffers[spec.key] = buffer;
 
     if (loadedExternal) {
-      // Ensure animations exist if external mesh had none (especially for player/npc fallback retarget safety)
       if (loadedExternal.gltf.animations.length === 0 && built.animations.length > 0) {
         loadedExternal.gltf.animations = built.animations;
       }
@@ -316,10 +330,9 @@ export async function loadGltfGameAssets(
       });
     }
 
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 12));
   }
 
-  // Load any extra uploaded buildings or environment props declared in manifest.json
   const extraBuildings: ExtraAssetPlacement[] = [];
   const extraEnvironment: ExtraAssetPlacement[] = [];
 
@@ -345,7 +358,6 @@ export async function loadGltfGameAssets(
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.warn(`[DARK 3D AssetPipeline] Extra building failed (${item.path}):`, msg);
       diagnostics.push({
         key: `extraBuilding:${item.path}`,
         path: item.path,
@@ -379,7 +391,6 @@ export async function loadGltfGameAssets(
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.warn(`[DARK 3D AssetPipeline] Extra prop failed (${item.path}):`, msg);
       diagnostics.push({
         key: `extraEnv:${item.path}`,
         path: item.path,
@@ -391,6 +402,6 @@ export async function loadGltfGameAssets(
     }
   }
 
-  onProgress(88, 'Constructing Expanded City, Interiors & Weather...');
+  onProgress(88, 'Building Daytime City, Enterable Houses & Bikes...');
   return { gltfs, glbBuffers, diagnostics, extraBuildings, extraEnvironment };
 }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Compass, Gift, MapPin, Navigation, Target, X } from 'lucide-react';
+import { ArrowLeft, Compass, Gift, MapPin, Navigation, Target, X } from 'lucide-react';
 import { CITY_LANDMARKS, MISSION_TEMPLATES } from '../game/catalog';
 import type { HudSnapshot, SaveData } from '../game/types';
 
@@ -28,7 +28,6 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
   const today = new Date().toISOString().slice(0, 10);
   const dailyClaimed = saveData.lastDailyClaimDate === today;
 
-  // Map coordinate transform: world -180..+180 -> 0..320px
   const toMapPx = (val: number) => ((val + 180) / 360) * 320;
 
   return (
@@ -38,11 +37,19 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
     >
       <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-sky-500/35 bg-[#0b101d] p-4 text-slate-100 shadow-2xl sm:p-6">
         <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-bold text-slate-200 hover:border-slate-500"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back</span>
+            </button>
             <button
               type="button"
               onClick={() => setTab('map')}
-              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-black uppercase cursor-pointer ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-black uppercase ${
                 tab === 'map'
                   ? 'bg-sky-500 text-slate-950'
                   : 'border border-slate-700 bg-slate-900 text-slate-300'
@@ -54,7 +61,7 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
             <button
               type="button"
               onClick={() => setTab('missions')}
-              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-black uppercase cursor-pointer ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-black uppercase ${
                 tab === 'missions'
                   ? 'bg-amber-400 text-slate-950'
                   : 'border border-slate-700 bg-slate-900 text-slate-300'
@@ -69,7 +76,7 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -77,20 +84,20 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
 
         {tab === 'map' ? (
           <div className="grid gap-4 md:grid-cols-[320px_1fr]">
-            {/* Interactive Vector Map */}
-            <div className="relative mx-auto h-[320px] w-[320px] overflow-hidden rounded-xl border border-slate-700 bg-[#070b14]">
+            {/* Daytime Vector City Map */}
+            <div className="relative mx-auto h-[320px] w-[320px] overflow-hidden rounded-xl border border-slate-700 bg-[#7cb342]">
               <svg viewBox="0 0 320 320" className="h-full w-full">
                 {/* Road Grid */}
                 {[-168, -120, -72, -24, 24, 72, 120, 168].map((r) => {
                   const p = toMapPx(r);
                   return (
                     <g key={r}>
-                      <line x1={p} y1={0} x2={p} y2={320} stroke="#1e293b" strokeWidth={5} />
-                      <line x1={0} y1={p} x2={320} y2={p} stroke="#1e293b" strokeWidth={5} />
+                      <line x1={p} y1={0} x2={p} y2={320} stroke="#3f4752" strokeWidth={6} />
+                      <line x1={0} y1={p} x2={320} y2={p} stroke="#3f4752" strokeWidth={6} />
                     </g>
                   );
                 })}
-                {/* Buildings */}
+                {/* Buildings & Houses */}
                 {hud.buildings.map((b, i) => (
                   <rect
                     key={i}
@@ -98,9 +105,21 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                     y={toMapPx(b.z - b.d / 2)}
                     width={(b.w / 360) * 320}
                     height={(b.d / 360) * 320}
-                    fill={b.kind === 'special' ? '#1e3a5f' : '#263144'}
+                    fill={b.kind === 'special' ? '#0284c7' : b.kind === 'house' ? '#92400e' : '#334155'}
                   />
                 ))}
+                {/* Loot & Vehicles */}
+                {hud.blips
+                  .filter((bl) => bl.kind === 'loot' || bl.kind === 'bike' || bl.kind === 'car')
+                  .map((bl, idx) => (
+                    <circle
+                      key={idx}
+                      cx={toMapPx(bl.x)}
+                      cy={toMapPx(bl.z)}
+                      r={bl.kind === 'loot' ? 2 : 2.6}
+                      fill={bl.kind === 'loot' ? '#fbbf24' : bl.kind === 'bike' ? '#ef4444' : '#f59e0b'}
+                    />
+                  ))}
                 {/* GPS Beacon */}
                 {hud.gpsTarget && (
                   <circle
@@ -108,8 +127,8 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                     cy={toMapPx(hud.gpsTarget.z)}
                     r={9}
                     fill="none"
-                    stroke="#38bdf8"
-                    strokeWidth={2}
+                    stroke="#ef4444"
+                    strokeWidth={2.5}
                   />
                 )}
                 {/* Player Marker */}
@@ -117,9 +136,9 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                   cx={toMapPx(hud.playerX)}
                   cy={toMapPx(hud.playerZ)}
                   r={5.5}
-                  fill="#38bdf8"
-                  stroke="#ffffff"
-                  strokeWidth={1.5}
+                  fill="#ffffff"
+                  stroke="#0f172a"
+                  strokeWidth={2}
                 />
               </svg>
 
@@ -130,7 +149,7 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                   type="button"
                   title={lm.name}
                   onClick={() => onSetGps({ x: lm.x, z: lm.z, label: lm.name })}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70 p-1 shadow cursor-pointer"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border border-white/80 p-1 shadow"
                   style={{
                     left: `${toMapPx(lm.x)}px`,
                     top: `${toMapPx(lm.z)}px`,
@@ -150,7 +169,7 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onSetGps(null)}
-                    className="text-rose-400 hover:underline cursor-pointer"
+                    className="cursor-pointer text-rose-400 hover:underline"
                   >
                     Clear GPS
                   </button>
@@ -181,7 +200,7 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                           onSetGps({ x: lm.x, z: lm.z, label: lm.name });
                           onClose();
                         }}
-                        className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/60 px-2 py-1 text-[10px] font-bold text-sky-300 cursor-pointer"
+                        className="flex cursor-pointer items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/60 px-2 py-1 text-[10px] font-bold text-sky-300"
                       >
                         <Navigation className="h-3 w-3" />
                         <span>GPS</span>
@@ -192,7 +211,7 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                           onFastTravel(lm.x, lm.z);
                           onClose();
                         }}
-                        className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:border-slate-500 cursor-pointer"
+                        className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:border-slate-500"
                       >
                         Go
                       </button>
@@ -220,7 +239,7 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                 type="button"
                 disabled={dailyClaimed}
                 onClick={onClaimDaily}
-                className="rounded-lg bg-emerald-400 px-3.5 py-2 text-xs font-black text-slate-950 uppercase disabled:opacity-45 cursor-pointer"
+                className="cursor-pointer rounded-lg bg-emerald-400 px-3.5 py-2 text-xs font-black text-slate-950 uppercase disabled:opacity-45"
               >
                 {dailyClaimed ? 'Claimed' : 'Claim $1,500'}
               </button>
@@ -267,7 +286,7 @@ export const MapMissionModal: React.FC<MapMissionModalProps> = ({
                         onStartMission(m.id);
                         onClose();
                       }}
-                      className={`w-full rounded-lg py-2 text-xs font-black uppercase cursor-pointer ${
+                      className={`w-full cursor-pointer rounded-lg py-2 text-xs font-black uppercase ${
                         isRunning
                           ? 'bg-amber-400 text-slate-950'
                           : 'bg-sky-500 text-slate-950 hover:brightness-110'

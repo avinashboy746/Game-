@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "generatedAt": "2026-12-08T18:40:32.218Z",
+  "version": 2,
+  "generatedAt": "2026-12-10T09:23:24.693Z",
   "models": {
     "player": {
       "path": "/assets/models/characters/player.glb",
@@ -14,14 +14,7 @@
       "format": "glb",
       "scale": 1,
       "required": false,
-      "description": "Roaming city citizen NPC"
-    },
-    "police_npc": {
-      "path": "/assets/models/police/officer.glb",
-      "format": "glb",
-      "scale": 1,
-      "required": false,
-      "description": "Patrol police officer NPC"
+      "description": "Roaming & driving city citizen NPC"
     },
     "sedan": {
       "path": "/assets/models/cars/sedan.glb",
@@ -51,12 +44,26 @@
       "required": false,
       "description": "Twin-turbine hypercar"
     },
-    "police_car": {
-      "path": "/assets/models/police/cruiser.glb",
+    "sport_bike": {
+      "path": "/assets/models/cars/sport_bike.glb",
       "format": "glb",
       "scale": 1,
       "required": false,
-      "description": "Police interceptor cruiser"
+      "description": "Ninja Sport Bike"
+    },
+    "super_bike": {
+      "path": "/assets/models/cars/super_bike.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "V4 Track Superbike"
+    },
+    "dirt_bike": {
+      "path": "/assets/models/cars/dirt_bike.glb",
+      "format": "glb",
+      "scale": 1,
+      "required": false,
+      "description": "Trail X250 Dirt Bike"
     },
     "tree": {
       "path": "/assets/models/trees/city_tree.glb",

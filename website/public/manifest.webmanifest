@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "DARK 3D — Official Mobile Portal",
+  "short_name": "DARK 3D",
+  "description": "Download DARK 3D for Android, install to home screen, copy 24 cheat codes, and preview 3D bikes, hypercars, and protagonist models.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#09090b",
+  "background_color": "#09090b",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -6,14 +6,14 @@ import {
   PAINT_SWATCHES,
   WEAPON_CATALOG,
 } from '../game/catalog';
-import type { OwnedCarRecord, SaveData } from '../game/types';
+import type { OwnedCarRecord, SaveData, WeaponId } from '../game/types';
 
 interface ShopModalsProps {
   modal: 'gun_shop' | 'dealership' | 'house_storage';
   saveData: SaveData;
   onClose: () => void;
-  onBuyOrEquipWeapon: (id: string) => void;
-  onSellWeapon: (id: string) => void;
+  onBuyOrEquipWeapon: (id: WeaponId) => void;
+  onSellWeapon: (id: WeaponId) => void;
   onBuyCar: (id: string) => void;
   onSellCar: (id: string) => void;
   onCustomizeCar: (patch: Partial<OwnedCarRecord>) => void;

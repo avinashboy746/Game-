@@ -203,31 +203,74 @@ export function buildPlayerModel(): BuiltModelAsset {
   return { scene: root, animations: [idleClip] };
 }
 
-export function buildVehicleModel(variant: 'hyper' | 'police'): BuiltModelAsset {
+export function buildVehicleModel(variant: 'hyper' | 'super_bike'): BuiltModelAsset {
   const root = new THREE.Group();
   root.name = `Vehicle_${variant}`;
 
-  const bodyColors = { hyper: 0xb91c1c, police: 0x0f172a };
-  const length = variant === 'hyper' ? 4.4 : 4.3;
-  const width = variant === 'hyper' ? 2.02 : 1.88;
-  const cabinHeight = variant === 'hyper' ? 0.42 : 0.58;
-  const bodyHeight = variant === 'hyper' ? 0.46 : 0.56;
-  const wheelRadius = 0.36;
-
-  const matPaint = new THREE.MeshPhysicalMaterial({
-    color: bodyColors[variant],
-    metalness: 0.78,
-    roughness: 0.24,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.12,
-  });
   const matTrim = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.58, metalness: 0.35 });
-  const matWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.2 });
   const matGlass = new THREE.MeshStandardMaterial({ color: 0x0b1526, roughness: 0.08, metalness: 0.92 });
   const matRubber = new THREE.MeshStandardMaterial({ color: 0x121417, roughness: 0.88, metalness: 0.05 });
   const matRim = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.92 });
   const matHeadlight = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 2.2 });
   const matTaillight = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 1.8 });
+
+  if (variant === 'super_bike') {
+    const matFairing = new THREE.MeshPhysicalMaterial({
+      color: 0x0284c7,
+      metalness: 0.72,
+      roughness: 0.22,
+      clearcoat: 1.0,
+    });
+    const chassis = new THREE.Group();
+    root.add(chassis);
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 1.38), matTrim);
+    frame.position.set(0, 0.58, 0);
+    const tank = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.26, 0.6), matFairing);
+    tank.position.set(0, 0.82, 0.22);
+    const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.56), matFairing);
+    cowl.position.set(0, 0.8, 0.76);
+    cowl.rotation.x = 0.28;
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.05), matGlass);
+    screen.position.set(0, 1.02, 0.62);
+    screen.rotation.x = -0.62;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.52), matRubber);
+    seat.position.set(0, 0.78, -0.3);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.11, 0.06), matHeadlight);
+    hl.position.set(0, 0.78, 1.04);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.06), matTaillight);
+    tl.position.set(0, 0.84, -0.82);
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.65, 10), matRim);
+    exhaust.rotation.x = Math.PI / 2 - 0.16;
+    exhaust.position.set(0.22, 0.44, -0.46);
+    chassis.add(frame, tank, cowl, screen, seat, hl, tl, exhaust);
+
+    [-0.78, 0.82].forEach((wz) => {
+      const wheel = new THREE.Group();
+      wheel.position.set(0, 0.33, wz);
+      const tGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.15, 18);
+      tGeo.rotateZ(Math.PI / 2);
+      const rGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.16, 12);
+      rGeo.rotateZ(Math.PI / 2);
+      wheel.add(new THREE.Mesh(tGeo, matRubber), new THREE.Mesh(rGeo, matRim));
+      root.add(wheel);
+    });
+    return { scene: root, animations: [] };
+  }
+
+  const length = 4.4;
+  const width = 2.02;
+  const cabinHeight = 0.42;
+  const bodyHeight = 0.46;
+  const wheelRadius = 0.36;
+
+  const matPaint = new THREE.MeshPhysicalMaterial({
+    color: 0xb91c1c,
+    metalness: 0.78,
+    roughness: 0.24,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.12,
+  });
 
   const chassis = new THREE.Group();
   root.add(chassis);
@@ -260,25 +303,9 @@ export function buildVehicleModel(variant: 'hyper' | 'police'): BuiltModelAsset 
   hullMesh.position.y = groundClearance;
   chassis.add(hullMesh);
 
-  if (variant === 'police') {
-    const doorBand = new THREE.Mesh(new THREE.BoxGeometry(width + 0.03, 0.36, 1.45), matWhite);
-    doorBand.position.set(0, groundClearance + bodyHeight * 0.56, -0.1);
-    const barRed = new THREE.Mesh(
-      new THREE.BoxGeometry(0.55, 0.12, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.5 }),
-    );
-    barRed.position.set(-0.3, groundClearance + bodyHeight + cabinHeight + 0.08, -0.2);
-    const barBlue = new THREE.Mesh(
-      new THREE.BoxGeometry(0.55, 0.12, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 2.5 }),
-    );
-    barBlue.position.set(0.3, groundClearance + bodyHeight + cabinHeight + 0.08, -0.2);
-    chassis.add(doorBand, barRed, barBlue);
-  } else {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(width * 0.92, 0.05, 0.28), matTrim);
-    wing.position.set(0, groundClearance + bodyHeight + 0.24, -halfL + 0.16);
-    chassis.add(wing);
-  }
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(width * 0.92, 0.05, 0.28), matTrim);
+  wing.position.set(0, groundClearance + bodyHeight + 0.24, -halfL + 0.16);
+  chassis.add(wing);
 
   const windshield = new THREE.Mesh(new THREE.BoxGeometry(width - 0.24, cabinHeight * 0.82, 0.12), matGlass);
   windshield.position.set(0, groundClearance + bodyHeight + cabinHeight * 0.45, halfL * 0.26);
@@ -301,8 +328,8 @@ export function buildVehicleModel(variant: 'hyper' | 'police'): BuiltModelAsset 
   const underglow = new THREE.Mesh(
     new THREE.BoxGeometry(width * 0.72, 0.03, length * 0.65),
     new THREE.MeshStandardMaterial({
-      color: variant === 'hyper' ? 0xdc2626 : 0x38bdf8,
-      emissive: variant === 'hyper' ? 0xdc2626 : 0x38bdf8,
+      color: 0xdc2626,
+      emissive: 0xdc2626,
       emissiveIntensity: 1.4,
     }),
   );

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
   Cpu,
   Download,
   ExternalLink,
@@ -13,8 +15,10 @@ import {
   Settings,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   X,
 } from 'lucide-react';
+import { CHEAT_CODES, type CheatCodeSpec } from '../game/cheats';
 import { ModelShowcase3D } from './ModelShowcase3D';
 
 export interface ReleaseMeta {
@@ -27,27 +31,35 @@ export interface ReleaseMeta {
 }
 
 const DEFAULT_RELEASE: ReleaseMeta = {
-  version: 'v2.4.0',
-  size: '64.8 MB',
-  releaseDate: '2026-12-08',
-  minAndroid: 'Android 8.0+ (API 26)',
+  version: 'v3.0.0',
+  size: '28.4 MB',
+  releaseDate: '2026-12-10',
+  minAndroid: 'Android 8.0+ · 2 GB RAM Supported',
   apkUrl: '',
   changelog:
-    'Added realistic Indian protagonist 3D rig, multi-format external GLB/FBX/OBJ loader, racing tachometer telemetry, vehicle fuel & damage smoke, and Android Capacitor build target.',
+    '2GB RAM Optimization Mode + FPS Limiter, Motorbikes & Superbikes, 6 Firearms with Aim & Reload, Enterable Houses with Interior Loot, Permanent Sunny Daytime City, Smartphone with 24 Cheat Codes, and 1-Click Android Home-Screen Install.',
 };
 
 interface WebsitePortalModalProps {
   onClose: () => void;
   onPlayGame: () => void;
+  onDownloadBundle?: () => void;
+  canInstallPwa?: boolean;
+  isPwaInstalled?: boolean;
+  onInstallPwa?: () => void;
 }
 
 export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
   onClose,
   onPlayGame,
+  onDownloadBundle,
+  canInstallPwa = false,
+  isPwaInstalled = false,
+  onInstallPwa,
 }) => {
   const [release, setRelease] = useState<ReleaseMeta>(() => {
     try {
-      const saved = localStorage.getItem('dark3d_release_config_v1');
+      const saved = localStorage.getItem('dark3d_release_config_v3');
       if (saved) return { ...DEFAULT_RELEASE, ...(JSON.parse(saved) as Partial<ReleaseMeta>) };
     } catch {
       // Ignore parse errors
@@ -60,7 +72,9 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
   const [draftRelease, setDraftRelease] = useState<ReleaseMeta>(release);
   const [apkAlert, setApkAlert] = useState<string | null>(null);
   const [supportSent, setSupportSent] = useState(false);
-  const [supportForm, setSupportForm] = useState({ name: '', email: '', topic: 'APK Install Help', message: '' });
+  const [supportForm, setSupportForm] = useState({ name: '', email: '', topic: 'Install / 2GB RAM Help', message: '' });
+  const [cheatFilter, setCheatFilter] = useState<'All' | CheatCodeSpec['category']>('All');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleDownloadApk = () => {
     if (release.apkUrl && /^https?:\/\//i.test(release.apkUrl)) {
@@ -68,8 +82,15 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
       setApkAlert(null);
       return;
     }
+    if (onDownloadBundle) {
+      onDownloadBundle();
+      setApkAlert(
+        'Signed .apk URL is not attached yet — started downloading the Playable Mobile Game Bundle ZIP! On Android Chrome you can also tap "Install Android App" above for instant 1-tap fullscreen app installation.',
+      );
+      return;
+    }
     setApkAlert(
-      'No external APK URL is configured yet. Build the signed APK from /android in Android Studio (./gradlew assembleRelease), host it, and paste the direct .apk URL inside Admin Config.',
+      'Use "Install Android App" above for instant fullscreen installation on Android Chrome, or set an .apk URL inside Admin Config.',
     );
   };
 
@@ -77,7 +98,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
     e.preventDefault();
     setRelease(draftRelease);
     try {
-      localStorage.setItem('dark3d_release_config_v1', JSON.stringify(draftRelease));
+      localStorage.setItem('dark3d_release_config_v3', JSON.stringify(draftRelease));
     } catch {
       // ignore storage errors
     }
@@ -85,20 +106,29 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
     setApkAlert(null);
   };
 
+  const handleCopyCheat = (id: string, code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1600);
+  };
+
   const scrollTo = (id: string) => {
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  const visibleCheats =
+    cheatFilter === 'All' ? CHEAT_CODES : CHEAT_CODES.filter((c) => c.category === cheatFilter);
 
   return (
     <div
       className="fixed inset-0 z-50 overflow-y-auto bg-[#09090b] text-[#f4f4f6]"
       style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif" }}
     >
-      {/* Clean 3-Zone Top Bar */}
+      {/* Clean Top Bar */}
       <header className="sticky top-0 z-40 border-b border-[#24252d] bg-[#09090b]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
               onClick={onClose}
@@ -108,17 +138,18 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
               <span>Back to Game</span>
             </button>
             <span
-              className="text-lg font-bold tracking-wider text-white whitespace-nowrap"
+              className="whitespace-nowrap text-lg font-bold tracking-wider text-white"
               style={{ fontFamily: "'Chakra Petch', sans-serif" }}
             >
               DARK <span className="text-red-500">3D</span>
             </span>
           </div>
 
-          <nav className="hidden items-center gap-6 text-sm font-semibold text-slate-300 md:flex">
+          <nav className="hidden items-center gap-5 text-sm font-semibold text-slate-300 md:flex">
             {[
               { id: 'portal-about', label: 'About' },
               { id: 'portal-features', label: 'Features' },
+              { id: 'portal-cheats', label: '24 Cheats' },
               { id: 'portal-models', label: '3D Models' },
               { id: 'portal-download', label: 'Download' },
               { id: 'portal-support', label: 'Support' },
@@ -139,16 +170,16 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
             onClick={() => scrollTo('portal-download')}
             className="shrink-0 cursor-pointer whitespace-nowrap rounded-lg bg-red-600 px-4 py-2 text-xs font-extrabold tracking-wider text-white uppercase transition-colors hover:bg-red-500"
           >
-            Download APK
+            Download Now
           </button>
         </div>
       </header>
 
-      {/* 1. HOME HERO */}
+      {/* 1. HERO */}
       <section className="relative overflow-hidden border-b border-[#24252d]">
         <img
           src="/src/assets/images/dark3d_hero_banner_1796754622903.jpg"
-          alt="DARK 3D Obsidian City"
+          alt="DARK 3D Open World City"
           className="absolute inset-0 h-full w-full object-cover opacity-55"
         />
         <div
@@ -159,29 +190,39 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
           }}
         />
 
-        <div className="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-28">
+        <div className="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-24">
           <div className="max-w-2xl">
             <p className="mb-3 font-mono text-xs font-bold tracking-[0.22em] text-red-500 uppercase">
-              Android Open World · {release.version} · {release.size}
+              2GB RAM Friendly · {release.version} · {release.size}
             </p>
             <h1
               className="text-4xl font-bold tracking-tight text-white uppercase sm:text-6xl"
               style={{ fontFamily: "'Chakra Petch', sans-serif", lineHeight: 1.04 }}
             >
-              Obsidian Streets. Zero Limits.
+              Sunny Streets. Open World.
             </h1>
             <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
-              Roam a 7×7 open-world metropolis as an Indian street protagonist. Hijack or purchase hypercars, outrun precinct cruisers, customize your safe house, and drive with live racing telemetry on Android &amp; WebGL.
+              Roam a bright sunny 7×7 open-world metropolis as an Indian street hero. Ride Superbikers &amp; Hypercars, walk inside suburban houses for loot crates, use 6 tactical guns, dial 24 cheat codes on your Smartphone, and play smoothly even on 2GB RAM Android phones.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
+              {canInstallPwa && onInstallPwa && (
+                <button
+                  type="button"
+                  onClick={onInstallPwa}
+                  className="flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-6 py-3.5 text-sm font-black tracking-wider text-slate-950 uppercase shadow-lg hover:bg-emerald-400"
+                >
+                  <Smartphone className="h-4 w-4" />
+                  <span>Install Android App</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => scrollTo('portal-download')}
                 className="flex cursor-pointer items-center gap-2 rounded-xl bg-red-600 px-6 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-[0_12px_32px_rgba(220,38,38,0.35)] hover:bg-red-500"
               >
                 <Download className="h-4 w-4" />
-                <span>Download Android APK</span>
+                <span>Download Game</span>
               </button>
               <button
                 type="button"
@@ -189,7 +230,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
                 className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#2d2e38] bg-[#141418]/90 px-6 py-3.5 text-sm font-bold text-white hover:border-red-500"
               >
                 <Play className="h-4 w-4 fill-white" />
-                <span>Play 3D Web Build</span>
+                <span>Play 3D Now</span>
               </button>
             </div>
           </div>
@@ -205,23 +246,23 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
               className="mt-2 text-3xl font-bold text-white uppercase sm:text-4xl"
               style={{ fontFamily: "'Chakra Petch', sans-serif" }}
             >
-              Built For Mobile Open-World Freedom
+              Built Smooth For Every Android Phone
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
-              DARK 3D merges real-time Three.js WebGL rendering with Capacitor Android packaging, multi-format 3D asset streaming (.GLB, .GLTF, .FBX, .OBJ, .KTX2), and dual-stick touch controls tailored for 60 FPS mobile play.
+              DARK 3D is engineered with dedicated 2GB RAM Lite scaling, FPS Lock (30 / 45 / 60 / Max), crisp sunny daytime visibility, drag-to-customize glossy mobile controls, and offline PWA / Android support.
             </p>
             <div className="mt-6 grid grid-cols-3 gap-4 border-t border-[#24252d] pt-6 font-mono">
               <div>
-                <div className="text-2xl font-bold text-white">49</div>
-                <div className="text-xs text-slate-400">City Blocks</div>
+                <div className="text-2xl font-bold text-white">2 GB</div>
+                <div className="text-xs text-slate-400">Min Phone RAM</div>
               </div>
               <div>
-                <div className="text-2xl font-bold text-red-500">5★</div>
-                <div className="text-xs text-slate-400">Police Heat AI</div>
+                <div className="text-2xl font-bold text-red-500">24</div>
+                <div className="text-xs text-slate-400">Phone Cheats</div>
               </div>
               <div>
-                <div className="text-2xl font-bold text-white">100%</div>
-                <div className="text-xs text-slate-400">Offline Playable</div>
+                <div className="text-2xl font-bold text-emerald-400">14+</div>
+                <div className="text-xs text-slate-400">Loot Houses</div>
               </div>
             </div>
           </div>
@@ -230,7 +271,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
             <div className="overflow-hidden rounded-2xl border border-[#24252d] bg-[#141418]">
               <img
                 src="/src/assets/images/dark3d_screen_plaza_1796754622570.jpg"
-                alt="DARK 3D Indian Protagonist in Obsidian Plaza"
+                alt="DARK 3D Indian Protagonist in Sunlight Plaza"
                 className="aspect-video w-full object-cover"
               />
             </div>
@@ -245,34 +286,34 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
           className="mt-2 text-3xl font-bold text-white uppercase"
           style={{ fontFamily: "'Chakra Petch', sans-serif" }}
         >
-          Every System Playable Out Of The Box
+          What&apos;s New in {release.version}
         </h2>
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[
             {
-              title: 'Realistic Indian Protagonist',
-              desc: 'Custom humanoid character rig with sculpted facial geometry, beard, layered outfits, and Idle/Walk/Run/Jump/Land/Sit/Action animations.',
+              title: '2GB RAM Lite Mode & FPS Lock',
+              desc: 'Run cleanly on budget Android phones with adaptive texture scaling, 30/45/60/Max FPS caps, and smooth joystick & camera sensitivity sliders.',
             },
             {
-              title: 'Racing Speedometer & Physics',
-              desc: 'Live RPM needle, 6-speed automatic & reverse gears, Nitro boost, Handbrake drifting, Fuel consumption, and collision engine smoke.',
+              title: 'Motorbikes & Hypercars',
+              desc: 'Ride leaning Street Sport R1, Dirt Bike, and Ninja Superbike V4 alongside custom Hypercars with Nitro boost & handbrake drifting.',
             },
             {
-              title: 'Adjustable Mobile Touch HUD',
-              desc: 'Dual left/right joysticks, Left/Right steering buttons, drag-to-reposition control layout, opacity slider, button scaling, and haptic feedback.',
+              title: '6 Weapons + Aim & Reload',
+              desc: 'Equip Combat Fist, Pistol, 5-pellet Shotgun, AK-47, Longshot Sniper (ADS Zoom), and explosive RPG-7 with full magazine reload animations.',
             },
             {
-              title: 'Enterable City Landmarks',
-              desc: 'Walk inside the Gun Shop, Apex Motors Car Dealership, Precinct 09 Police Station, Med Center, Diner, and your Safe House & Garage.',
+              title: 'Enterable Suburban Loot Houses',
+              desc: 'Open swinging house doors across outer residential blocks to search bedrooms and collect respawnable Cash, Blue Armor, Medkits & Ammo.',
             },
             {
-              title: 'Multi-Format 3D Asset Pipeline',
-              desc: 'Drop custom .glb, .gltf, .fbx, .obj, and .ktx2 models into /public/assets/ and run the manifest scanner with live error diagnostics.',
+              title: 'Custom Movable 3D Gaming HUD',
+              desc: 'Full glossy circular touch buttons (Shoot, Aim, Attack, Crouch, Prone, Reload, Interact, Pick Up, Fly, Build, Emote) that you can drag & resize anywhere.',
             },
             {
-              title: '5-Star Wanted & Police Chases',
-              desc: 'Dynamic police patrol cruisers and foot officers pursue across intersections with flashing lightbars, sirens, and cooldown evasion.',
+              title: 'Smartphone UI & 24 Cheat Codes',
+              desc: 'Open your in-game Android Phone to summon cars or bikes, call NPCs, open GPS Missions, and dial 24 instant vehicle, weapon & sky flight cheats.',
             },
           ].map((feat) => (
             <div key={feat.title} className="rounded-2xl border border-[#24252d] bg-[#141418] p-5">
@@ -283,7 +324,80 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
         </div>
       </section>
 
-      {/* 4. GAME SCREENSHOTS */}
+      {/* 4. 24 CHEAT CODES SECTION */}
+      <section id="portal-cheats" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-xs font-bold tracking-[0.2em] text-amber-400 uppercase">
+              In-Game Smartphone Codes
+            </p>
+            <h2
+              className="mt-2 flex items-center gap-2 text-3xl font-bold text-white uppercase"
+              style={{ fontFamily: "'Chakra Petch', sans-serif" }}
+            >
+              <Sparkles className="h-6 w-6 text-amber-400" />
+              <span>24 Working Cheat Codes</span>
+            </h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Tap Copy, then open your Phone button inside DARK 3D and dial any 4-digit code or alias.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(['All', 'Vehicles', 'Weapons', 'Player', 'World'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCheatFilter(cat)}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-extrabold uppercase ${
+                  cheatFilter === cat ? 'bg-amber-400 text-slate-950' : 'border border-[#2b2d36] bg-[#141418] text-slate-300'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleCheats.map((c) => (
+            <div
+              key={c.id}
+              className="flex items-center justify-between gap-3 rounded-2xl border border-[#24252d] bg-[#141418] p-4"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md bg-amber-400/20 px-2 py-0.5 font-mono text-xs font-black text-amber-300">
+                    {c.code}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">{c.alias}</span>
+                </div>
+                <div className="mt-1 truncate text-sm font-extrabold text-white">{c.title}</div>
+                <div className="mt-0.5 text-xs text-slate-400">{c.effect}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyCheat(c.id, c.code)}
+                className="flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#2d2e38] bg-[#1d1e28] px-3 py-2 text-xs font-bold text-slate-200 hover:border-amber-400"
+              >
+                {copiedId === c.id ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span className="text-emerald-300">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 5. SCREENSHOTS */}
       <section className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <p className="font-mono text-xs font-bold tracking-[0.2em] text-red-500 uppercase">Visual Showcase</p>
         <h2
@@ -297,17 +411,17 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
           {[
             {
               src: '/src/assets/images/dark3d_screen_pursuit_1796754621082.jpg',
-              title: 'High-Speed Precinct Pursuit',
-              meta: 'Wet Asphalt · Live Telemetry',
+              title: 'High-Speed Highway Run',
+              meta: 'Custom Bikes & Cars · Live Telemetry',
             },
             {
               src: '/src/assets/images/dark3d_screen_dealership_1796754623717.jpg',
-              title: 'Apex Motors Dealership',
-              meta: 'Custom Paint · Neon Underglow',
+              title: 'Apex Motors Cars & Bikes',
+              meta: 'Custom Paint · Nitro Upgrade',
             },
             {
               src: '/src/assets/images/dark3d_screen_plaza_1796754622570.jpg',
-              title: 'Golden Sunset Plaza',
+              title: 'Central Sunlight Plaza',
               meta: 'Indian Protagonist · Open City',
             },
           ].map((shot) => (
@@ -331,7 +445,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
         </div>
       </section>
 
-      {/* 5. 3D MODELS */}
+      {/* 6. 3D MODELS */}
       <section id="portal-models" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <p className="font-mono text-xs font-bold tracking-[0.2em] text-red-500 uppercase">Interactive Inspection</p>
         <h2
@@ -341,45 +455,45 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
           Live 3D Models
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Inspect the actual game-ready 3D meshes used inside DARK 3D directly in your browser.
+          Inspect the actual 3D character, Phantom Hypercar, and Ninja Superbike V4 meshes in real time.
         </p>
         <div className="mt-6">
           <ModelShowcase3D />
         </div>
       </section>
 
-      {/* 6. SYSTEM REQUIREMENTS */}
+      {/* 7. SYSTEM REQUIREMENTS */}
       <section className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <p className="font-mono text-xs font-bold tracking-[0.2em] text-red-500 uppercase">Device Specs</p>
         <h2
           className="mt-2 text-3xl font-bold text-white uppercase"
           style={{ fontFamily: "'Chakra Petch', sans-serif" }}
         >
-          System Requirements
+          2GB RAM Android Requirements
         </h2>
 
         <div className="mt-8 grid gap-5 md:grid-cols-2">
-          <div className="rounded-2xl border border-[#24252d] bg-[#141418] p-6">
-            <div className="mb-4 flex items-center gap-2 text-sm font-black tracking-wider text-slate-300 uppercase">
-              <Smartphone className="h-4 w-4 text-red-400" />
-              <span>Minimum Requirements (30 FPS Low)</span>
+          <div className="rounded-2xl border border-emerald-500/35 bg-[#141418] p-6">
+            <div className="mb-4 flex items-center gap-2 text-sm font-black tracking-wider text-emerald-300 uppercase">
+              <Smartphone className="h-4 w-4" />
+              <span>Minimum Requirements (2GB RAM Lite Mode)</span>
             </div>
             <dl className="space-y-2.5 text-sm">
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">OS</dt>
-                <dd className="font-mono text-white">Android 8.0 Oreo+</dd>
+                <dd className="font-mono text-white">Android 8.0+ / Chrome</dd>
               </div>
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">Processor</dt>
-                <dd className="font-mono text-white">Snapdragon 665 / Helio G80</dd>
+                <dd className="font-mono text-white">Quad-Core / Snapdragon 450+</dd>
               </div>
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">RAM</dt>
-                <dd className="font-mono text-white">3 GB Memory</dd>
+                <dd className="font-mono text-emerald-300">2 GB Memory (Lite Toggle)</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">Graphics</dt>
-                <dd className="font-mono text-white">OpenGL ES 3.0 / WebGL 2</dd>
+                <dt className="text-slate-400">Target FPS</dt>
+                <dd className="font-mono text-white">30 / 45 FPS Smooth Cap</dd>
               </div>
             </dl>
           </div>
@@ -396,22 +510,22 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
               </div>
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">Processor</dt>
-                <dd className="font-mono text-white">Snapdragon 778G / Dimensity 8100+</dd>
+                <dd className="font-mono text-white">Snapdragon 730G / Dimensity 700+</dd>
               </div>
               <div className="flex justify-between border-b border-[#24252d] pb-2">
                 <dt className="text-slate-400">RAM</dt>
-                <dd className="font-mono text-white">6 GB+ Memory</dd>
+                <dd className="font-mono text-white">4 GB+ Memory</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-slate-400">Storage</dt>
-                <dd className="font-mono text-white">250 MB Free Space</dd>
+                <dd className="font-mono text-white">120 MB Free Space</dd>
               </div>
             </dl>
           </div>
         </div>
       </section>
 
-      {/* 7. DOWNLOAD GAME DASHBOARD + ADMIN RELEASE PANEL */}
+      {/* 8. DOWNLOAD GAME DASHBOARD */}
       <section id="portal-download" className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <div className="rounded-3xl border border-red-600/40 bg-gradient-to-br from-[#141418] to-[#0b0c12] p-6 sm:p-10">
           <div className="flex flex-wrap items-start justify-between gap-6">
@@ -423,7 +537,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
               />
               <div>
                 <p className="font-mono text-xs font-bold tracking-widest text-red-400 uppercase">
-                  Official Android Distribution
+                  Direct Android App &amp; Mobile Bundle Download
                 </p>
                 <h2
                   className="text-2xl font-bold text-white uppercase sm:text-3xl"
@@ -438,13 +552,33 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              {onInstallPwa && (
+                <button
+                  type="button"
+                  onClick={onInstallPwa}
+                  className="flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-black tracking-wider text-slate-950 uppercase shadow-lg hover:bg-emerald-400"
+                >
+                  <Smartphone className="h-4 w-4" />
+                  <span>{isPwaInstalled ? 'App Installed' : 'Install Android App'}</span>
+                </button>
+              )}
+              {onDownloadBundle && (
+                <button
+                  type="button"
+                  onClick={onDownloadBundle}
+                  className="flex cursor-pointer items-center gap-2 rounded-xl bg-sky-500 px-5 py-3.5 text-sm font-black tracking-wider text-slate-950 uppercase shadow-lg hover:bg-sky-400"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Download Mobile ZIP</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleDownloadApk}
-                className="flex cursor-pointer items-center gap-2 rounded-xl bg-red-600 px-6 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-lg hover:bg-red-500"
+                className="flex cursor-pointer items-center gap-2 rounded-xl bg-red-600 px-5 py-3.5 text-sm font-black tracking-wider text-white uppercase shadow-lg hover:bg-red-500"
               >
                 <Download className="h-4 w-4" />
-                <span>Download APK ({release.size})</span>
+                <span>{release.apkUrl ? `Download APK (${release.size})` : 'Get Android Build'}</span>
                 {release.apkUrl && <ExternalLink className="h-3.5 w-3.5" />}
               </button>
               <button
@@ -456,13 +590,13 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
                 className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2d2e38] bg-[#181922] px-4 py-3.5 text-xs font-bold text-slate-300 hover:border-red-500 hover:text-white"
               >
                 <Settings className="h-4 w-4" />
-                <span>Admin Config</span>
+                <span>Admin</span>
               </button>
             </div>
           </div>
 
           {apkAlert && (
-            <div className="mt-5 rounded-xl border border-amber-500/45 bg-amber-950/35 px-4 py-3 text-xs leading-relaxed text-amber-200">
+            <div className="mt-5 rounded-xl border border-emerald-500/45 bg-emerald-950/35 px-4 py-3 text-xs leading-relaxed text-emerald-200">
               {apkAlert}
             </div>
           )}
@@ -478,19 +612,19 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
             <div>
               <h3 className="flex items-center gap-2 text-sm font-black tracking-wider text-white uppercase">
                 <HardDrive className="h-4 w-4 text-red-400" />
-                <span>Android Installation Steps</span>
+                <span>1-Tap Android Installation</span>
               </h3>
               <ol className="mt-2 list-inside list-decimal space-y-1.5 text-sm text-slate-300">
-                <li>Tap <strong>Download APK</strong> above to save <code className="font-mono text-xs text-red-300">DARK-3D.apk</code>.</li>
-                <li>Open Android <strong>Settings → Security</strong> and allow installs from your browser.</li>
-                <li>Tap the downloaded APK in your notification shade or Files app and select <strong>Install</strong>.</li>
+                <li>Tap <strong>Install Android App</strong> to add DARK 3D directly to your phone home screen (plays fullscreen &amp; offline!).</li>
+                <li>Or tap <strong>Download Mobile ZIP</strong> to save the complete playable Three.js game + 3D GLB models locally.</li>
+                <li>Have a compiled <code className="font-mono text-xs text-red-300">.apk</code> link? Paste it in <strong>Admin</strong> for direct APK distribution.</li>
               </ol>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 8. VERSION HISTORY */}
+      {/* 9. VERSION HISTORY */}
       <section className="mx-auto max-w-6xl border-b border-[#24252d] px-4 py-16 sm:px-6">
         <p className="font-mono text-xs font-bold tracking-[0.2em] text-red-500 uppercase">Changelog</p>
         <h2
@@ -507,19 +641,23 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
               date: release.releaseDate,
               notes: release.changelog,
             },
-            {
-              ver: 'v2.1.0',
-              date: '2026-11-18',
-              notes: 'Open World Mega Update: Gun Shop, Apex Motors Dealership, Personal Safe House & Garage, 5-Star Police Chases, Day/Night Cycle & Rain Weather.',
-            },
-            {
-              ver: 'v1.0.0',
-              date: '2026-10-04',
-              notes: 'Initial DARK 3D WebGL release with 3D open-world streets, drivable vehicles, roaming citizens, and touch joystick.',
-            },
-          ].map((row) => (
+            ...[
+              {
+                ver: 'v2.4.0',
+                date: '2026-12-08',
+                notes:
+                  'Realistic Indian protagonist 3D rig, multi-format GLB/FBX/OBJ loader, racing tachometer, and Capacitor Android support.',
+              },
+              {
+                ver: 'v1.0.0',
+                date: '2026-10-04',
+                notes:
+                  'Initial DARK 3D WebGL release with 3D open-world streets, drivable vehicles, roaming citizens, and touch joystick.',
+              },
+            ].filter((item) => item.ver !== release.version),
+          ].map((row, idx) => (
             <div
-              key={row.ver}
+              key={`${row.ver}-${idx}`}
               className="flex flex-col justify-between gap-2 rounded-2xl border border-[#24252d] bg-[#141418] p-4 sm:flex-row sm:items-center"
             >
               <div>
@@ -534,7 +672,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
         </div>
       </section>
 
-      {/* 9. CONTACT / SUPPORT */}
+      {/* 10. SUPPORT */}
       <section id="portal-support" className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
         <div className="grid gap-8 md:grid-cols-12">
           <div className="md:col-span-5">
@@ -546,7 +684,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
               Contact &amp; Bug Reports
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-400">
-              Having trouble installing the APK on a specific Android device, or reporting a collision or 3D model issue? Send a ticket directly to the DARK 3D engineering team.
+              Need help installing DARK 3D on a 2GB RAM Android device, or reporting a 3D model or control issue? Send a ticket directly to the DARK 3D team.
             </p>
             <div className="mt-6 flex items-center gap-2 text-sm text-slate-300">
               <Mail className="h-4 w-4 text-red-500" />
@@ -597,7 +735,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
                     onChange={(e) => setSupportForm({ ...supportForm, topic: e.target.value })}
                     className="w-full rounded-xl border border-[#24252d] bg-[#0b0c12] px-3.5 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none"
                   >
-                    <option>APK Install Help</option>
+                    <option>Install / 2GB RAM Help</option>
                     <option>Performance / FPS Issue</option>
                     <option>3D Asset / Model Pipeline</option>
                     <option>General Feedback</option>
@@ -624,7 +762,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
       </section>
 
       <footer className="border-t border-[#24252d] py-6 text-center font-mono text-xs text-slate-500">
-        DARK 3D · Open World Mobile Game &amp; Android APK Distribution Platform
+        DARK 3D · Sunny Open World Mobile Game &amp; Android Download Portal
       </footer>
 
       {/* Screenshot Lightbox */}
@@ -666,7 +804,7 @@ export const WebsitePortalModal: React.FC<WebsitePortalModalProps> = ({
               Direct APK Download URL (GitHub Releases, Vercel Blob, S3)
               <input
                 type="url"
-                placeholder="https://example.com/releases/DARK-3D-v2.4.0.apk"
+                placeholder="https://example.com/releases/DARK-3D-v3.0.0.apk"
                 value={draftRelease.apkUrl}
                 onChange={(e) => setDraftRelease({ ...draftRelease, apkUrl: e.target.value })}
                 className="mt-1 w-full rounded-xl border border-[#24252d] bg-[#09090b] px-3 py-2 text-xs text-white"

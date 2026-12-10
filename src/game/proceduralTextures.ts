@@ -22,168 +22,151 @@ function finalizeTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.anisotropy = Math.min(4, maxAnisotropy);
   tex.needsUpdate = true;
   return tex;
 }
 
-export function createProceduralTextures(maxAnisotropy: number): ProceduralTextureSet {
-  // 1. Asphalt Road with dashed center line & shoulder stripes
+export function createProceduralTextures(maxAnisotropy: number, lowRam = false): ProceduralTextureSet {
+  const texSize = lowRam ? 128 : 256;
+  const s = texSize / 256;
+
+  // 1. Bright-day crisp Asphalt Road with center dashed line & shoulder stripes
   const roadCanvas = document.createElement('canvas');
-  roadCanvas.width = 256;
-  roadCanvas.height = 256;
+  roadCanvas.width = texSize;
+  roadCanvas.height = texSize;
   const rCtx = roadCanvas.getContext('2d')!;
-  rCtx.fillStyle = '#1f232c';
-  rCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1600; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const v = 24 + Math.floor(Math.random() * 22);
-    rCtx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
+  rCtx.fillStyle = '#2b313c';
+  rCtx.fillRect(0, 0, texSize, texSize);
+  const roadDots = lowRam ? 450 : 1200;
+  for (let i = 0; i < roadDots; i++) {
+    const x = Math.random() * texSize;
+    const y = Math.random() * texSize;
+    const v = 38 + Math.floor(Math.random() * 24);
+    rCtx.fillStyle = `rgb(${v},${v + 3},${v + 8})`;
     rCtx.fillRect(x, y, 2, 2);
   }
-  // Edge lines
-  rCtx.fillStyle = '#94a3b8';
-  rCtx.fillRect(10, 0, 4, 256);
-  rCtx.fillRect(242, 0, 4, 256);
-  // Center dashed yellow line
-  rCtx.fillStyle = '#eab308';
-  for (let y = 16; y < 256; y += 64) {
-    rCtx.fillRect(125, y, 6, 34);
+  rCtx.fillStyle = '#e2e8f0';
+  rCtx.fillRect(10 * s, 0, Math.max(2, 4 * s), texSize);
+  rCtx.fillRect(242 * s, 0, Math.max(2, 4 * s), texSize);
+  rCtx.fillStyle = '#facc15';
+  for (let y = 16 * s; y < texSize; y += 64 * s) {
+    rCtx.fillRect(125 * s, y, Math.max(2, 6 * s), 34 * s);
   }
   const asphaltRoad = finalizeTexture(roadCanvas, maxAnisotropy, 1, 1);
 
   // 2. Intersection Asphalt with crosswalks
   const intCanvas = document.createElement('canvas');
-  intCanvas.width = 256;
-  intCanvas.height = 256;
+  intCanvas.width = texSize;
+  intCanvas.height = texSize;
   const iCtx = intCanvas.getContext('2d')!;
-  iCtx.fillStyle = '#1d2129';
-  iCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1200; i++) {
-    const v = 22 + Math.floor(Math.random() * 20);
-    iCtx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
-    iCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  iCtx.fillStyle = '#cbd5e1';
-  for (let s = 28; s < 228; s += 26) {
-    iCtx.fillRect(s, 8, 12, 24);
-    iCtx.fillRect(s, 224, 12, 24);
-    iCtx.fillRect(8, s, 24, 12);
-    iCtx.fillRect(224, s, 24, 12);
+  iCtx.fillStyle = '#292f3a';
+  iCtx.fillRect(0, 0, texSize, texSize);
+  iCtx.fillStyle = '#f1f5f9';
+  for (let p = 28 * s; p < 228 * s; p += 26 * s) {
+    iCtx.fillRect(p, 8 * s, 12 * s, 24 * s);
+    iCtx.fillRect(p, 224 * s, 12 * s, 24 * s);
+    iCtx.fillRect(8 * s, p, 24 * s, 12 * s);
+    iCtx.fillRect(224 * s, p, 24 * s, 12 * s);
   }
   const intersectionRoad = finalizeTexture(intCanvas, maxAnisotropy, 1, 1);
 
-  // 3. Concrete Sidewalk tiles
+  // 3. Daylight Concrete Sidewalk tiles
   const swCanvas = document.createElement('canvas');
-  swCanvas.width = 256;
-  swCanvas.height = 256;
+  swCanvas.width = texSize;
+  swCanvas.height = texSize;
   const sCtx = swCanvas.getContext('2d')!;
-  sCtx.fillStyle = '#475569';
-  sCtx.fillRect(0, 0, 256, 256);
-  sCtx.strokeStyle = '#334155';
-  sCtx.lineWidth = 3;
-  for (let g = 0; g <= 256; g += 64) {
+  sCtx.fillStyle = '#94a3b8';
+  sCtx.fillRect(0, 0, texSize, texSize);
+  sCtx.strokeStyle = '#64748b';
+  sCtx.lineWidth = Math.max(1.5, 3 * s);
+  for (let g = 0; g <= texSize; g += 64 * s) {
     sCtx.beginPath();
     sCtx.moveTo(g, 0);
-    sCtx.lineTo(g, 256);
+    sCtx.lineTo(g, texSize);
     sCtx.stroke();
     sCtx.beginPath();
     sCtx.moveTo(0, g);
-    sCtx.lineTo(256, g);
+    sCtx.lineTo(texSize, g);
     sCtx.stroke();
-  }
-  for (let i = 0; i < 900; i++) {
-    const shade = 65 + Math.floor(Math.random() * 35);
-    sCtx.fillStyle = `rgba(${shade},${shade + 5},${shade + 12},0.35)`;
-    sCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
   const sidewalk = finalizeTexture(swCanvas, maxAnisotropy, 1, 1);
 
-  // 4. Park Grass
+  // 4. Sunny Park Grass
   const gCanvas = document.createElement('canvas');
-  gCanvas.width = 256;
-  gCanvas.height = 256;
+  gCanvas.width = texSize;
+  gCanvas.height = texSize;
   const gCtx = gCanvas.getContext('2d')!;
-  gCtx.fillStyle = '#1b3629';
-  gCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2000; i++) {
-    const g = 45 + Math.floor(Math.random() * 35);
-    gCtx.fillStyle = `rgb(20,${g},34)`;
-    gCtx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+  gCtx.fillStyle = '#2d6a4f';
+  gCtx.fillRect(0, 0, texSize, texSize);
+  const blades = lowRam ? 500 : 1400;
+  for (let i = 0; i < blades; i++) {
+    const g = 90 + Math.floor(Math.random() * 55);
+    gCtx.fillStyle = `rgb(38,${g},62)`;
+    gCtx.fillRect(Math.random() * texSize, Math.random() * texSize, 3, 3);
   }
   const grass = finalizeTexture(gCanvas, maxAnisotropy, 4, 4);
 
-  // 5. Skyscraper Lit Window Grid Facade
+  // 5. Daylight Glass Skyscraper Facade
   const bCanvas = document.createElement('canvas');
-  bCanvas.width = 256;
-  bCanvas.height = 512;
+  bCanvas.width = texSize;
+  bCanvas.height = lowRam ? 256 : 512;
   const bCtx = bCanvas.getContext('2d')!;
-  bCtx.fillStyle = '#141a26';
-  bCtx.fillRect(0, 0, 256, 512);
+  bCtx.fillStyle = '#334155';
+  bCtx.fillRect(0, 0, bCanvas.width, bCanvas.height);
   const cols = 8;
-  const rows = 16;
-  const padX = 7;
-  const padY = 8;
-  const wCell = 256 / cols;
-  const hCell = 512 / rows;
+  const rows = 14;
+  const padX = 6 * s;
+  const padY = 6 * s;
+  const wCell = bCanvas.width / cols;
+  const hCell = bCanvas.height / rows;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const lit = Math.random();
-      if (lit > 0.45) {
-        bCtx.fillStyle = lit > 0.85 ? '#fde68a' : lit > 0.68 ? '#7dd3fc' : '#38bdf8';
-        bCtx.globalAlpha = 0.55 + Math.random() * 0.45;
-      } else {
-        bCtx.fillStyle = '#0c121d';
-        bCtx.globalAlpha = 1;
-      }
+      const shade = Math.random();
+      bCtx.fillStyle = shade > 0.65 ? '#bae6fd' : shade > 0.3 ? '#7dd3fc' : '#1e3a5f';
       bCtx.fillRect(c * wCell + padX, r * hCell + padY, wCell - padX * 2, hCell - padY * 2);
     }
   }
-  bCtx.globalAlpha = 1;
   const skyscraperFacade = finalizeTexture(bCanvas, maxAnisotropy, 1, 1);
 
-  // 6. Residential House Facade
+  // 6. Bright Residential House Facade
   const hCanvas = document.createElement('canvas');
-  hCanvas.width = 256;
-  hCanvas.height = 256;
+  hCanvas.width = texSize;
+  hCanvas.height = texSize;
   const hCtx = hCanvas.getContext('2d')!;
-  hCtx.fillStyle = '#363d4a';
-  hCtx.fillRect(0, 0, 256, 256);
-  // Subtle siding lines
-  hCtx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-  for (let y = 0; y < 256; y += 16) {
-    hCtx.fillRect(0, y, 256, 2);
+  hCtx.fillStyle = '#e2d5c4';
+  hCtx.fillRect(0, 0, texSize, texSize);
+  hCtx.fillStyle = 'rgba(120, 100, 80, 0.25)';
+  for (let y = 0; y < texSize; y += 16 * s) {
+    hCtx.fillRect(0, y, texSize, Math.max(1, 2 * s));
   }
-  // Warm windows
   const winCoords = [
-    [36, 42],
-    [156, 42],
-    [36, 146],
-    [156, 146],
+    [36 * s, 42 * s],
+    [156 * s, 42 * s],
+    [36 * s, 146 * s],
+    [156 * s, 146 * s],
   ];
   for (const [wx, wy] of winCoords) {
-    hCtx.fillStyle = '#1e293b';
-    hCtx.fillRect(wx - 4, wy - 4, 72, 64);
-    hCtx.fillStyle = Math.random() > 0.25 ? '#fbbf24' : '#334155';
-    hCtx.fillRect(wx, wy, 64, 56);
-    hCtx.fillStyle = '#1e293b';
-    hCtx.fillRect(wx + 30, wy, 4, 56);
-    hCtx.fillRect(wx, wy + 26, 64, 4);
+    hCtx.fillStyle = '#334155';
+    hCtx.fillRect(wx - 4 * s, wy - 4 * s, 72 * s, 64 * s);
+    hCtx.fillStyle = '#bae6fd';
+    hCtx.fillRect(wx, wy, 64 * s, 56 * s);
   }
   const houseFacade = finalizeTexture(hCanvas, maxAnisotropy, 1, 1);
 
   // 7. Radial Contact Shadow
+  const cSize = lowRam ? 64 : 128;
   const cCanvas = document.createElement('canvas');
-  cCanvas.width = 128;
-  cCanvas.height = 128;
+  cCanvas.width = cSize;
+  cCanvas.height = cSize;
   const cCtx = cCanvas.getContext('2d')!;
-  const grad = cCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+  const halfC = cSize / 2;
+  const grad = cCtx.createRadialGradient(halfC, halfC, 4, halfC, halfC, halfC - 4);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.22)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   cCtx.fillStyle = grad;
-  cCtx.fillRect(0, 0, 128, 128);
+  cCtx.fillRect(0, 0, cSize, cSize);
   const contactShadow = new THREE.CanvasTexture(cCanvas);
   contactShadow.colorSpace = THREE.SRGBColorSpace;
 

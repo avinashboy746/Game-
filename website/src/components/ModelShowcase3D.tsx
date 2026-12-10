@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildPlayerModel, buildVehicleModel } from '../modelBuilder';
 
-type ShowcaseModelId = 'protagonist' | 'hyper' | 'police';
+type ShowcaseModelId = 'protagonist' | 'hyper' | 'super_bike';
 
 interface ModelShowcase3DProps {
   className?: string;
@@ -93,14 +93,17 @@ export const ModelShowcase3D: React.FC<ModelShowcase3DProps> = ({ className = ''
       const built =
         id === 'protagonist'
           ? buildPlayerModel()
-          : id === 'police'
-            ? buildVehicleModel('police')
+          : id === 'super_bike'
+            ? buildVehicleModel('super_bike')
             : buildVehicleModel('hyper');
 
       currentGroup = built.scene;
-      if (id !== 'protagonist') {
+      if (id === 'hyper') {
         currentGroup.scale.setScalar(0.76);
         controls.target.set(0, 0.55, 0);
+      } else if (id === 'super_bike') {
+        currentGroup.scale.setScalar(1.05);
+        controls.target.set(0, 0.6, 0);
       } else {
         controls.target.set(0, 0.92, 0);
       }
@@ -168,7 +171,7 @@ export const ModelShowcase3D: React.FC<ModelShowcase3DProps> = ({ className = ''
           {[
             { id: 'protagonist' as const, label: 'Indian Protagonist' },
             { id: 'hyper' as const, label: 'Phantom Hypercar' },
-            { id: 'police' as const, label: 'Police Cruiser' },
+            { id: 'super_bike' as const, label: 'Ninja Superbike V4' },
           ].map((item) => (
             <button
               key={item.id}

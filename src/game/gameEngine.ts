@@ -6,13 +6,16 @@ import {
   CAR_CATALOG,
   MISSION_TEMPLATES,
   OUTFIT_CATALOG,
+  PHONE_CONTACTS,
   WEAPON_CATALOG,
 } from './catalog';
-import { buildWeaponPropMesh } from './gltfFactory';
+import { CHEAT_CODES } from './cheats';
+import { buildDetailedWeaponMesh } from './gltfFactory';
 import { createProceduralTextures, type ProceduralTextureSet } from './proceduralTextures';
 import { writeSaveData } from './saveSystem';
 import type {
   AABBCollider,
+  ActiveCheatsState,
   ActiveMissionState,
   AssetDiagnosticItem,
   CameraViewMode,
@@ -29,8 +32,10 @@ import type {
   OwnedCarRecord,
   SaveData,
   VehicleTelemetry,
+  VehicleVariant,
+  WeaponId,
 } from './types';
-import { buildOpenWorldCity, type WorldBuildResult } from './worldBuilder';
+import { buildOpenWorldCity, type LootItem, type WorldBuildResult } from './worldBuilder';
 
 const _camTarget = new THREE.Vector3();
 const _camDesired = new THREE.Vector3();
@@ -41,11 +46,28 @@ interface SmokePuff {
   vy: number;
 }
 
+interface BlastSphere {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  maxScale: number;
+}
+
+interface DroppedPickup {
+  id: string;
+  weaponId?: WeaponId;
+  kind: 'weapon' | 'supply';
+  label: string;
+  mesh: THREE.Group;
+  x: number;
+  z: number;
+}
+
 interface VehicleEntity {
   id: string;
   name: string;
-  variant: 'sedan' | 'coupe' | 'suv' | 'hyper' | 'police';
-  isPolice: boolean;
+  variant: VehicleVariant;
+  isBike: boolean;
   isPersonalGarageCar: boolean;
   group: THREE.Group;
   chassis: THREE.Object3D | null;
@@ -53,8 +75,7 @@ interface VehicleEntity {
   steerFR: THREE.Object3D | null;
   wheels: THREE.Object3D[];
   taillights: THREE.Mesh[];
-  lightbarRed: THREE.Mesh | null;
-  lightbarBlue: THREE.Mesh | null;
+  aiRider: THREE.Group | null;
   x: number;
   y: number;
   z: number;
@@ -74,7 +95,7 @@ interface VehicleEntity {
 interface NpcEntity {
   id: string;
   name: string;
-  role: 'citizen' | 'police' | 'shopkeeper' | 'medic';
+  role: 'citizen' | 'shopkeeper' | 'medic';
   fixedPos: boolean;
   group: THREE.Group;
   mixer: THREE.AnimationMixer;
@@ -93,8 +114,8 @@ interface NpcEntity {
   respawnTimer: number;
   pauseTimer: number;
   waveTimer: number;
-  shootCooldown: number;
   lineIndex: number;
+  assignedCarId: string | null;
 }
 
 interface EnergyBolt {
@@ -103,29 +124,31 @@ interface EnergyBolt {
   y: number;
   z: number;
   vx: number;
+  vy: number;
   vz: number;
   ttl: number;
   damage: number;
+  splashRadius: number;
   fromPlayer: boolean;
 }
 
 const NPC_NAMES = [
-  'Kael', 'Vesper', 'Nyx', 'Ronan', 'Sable', 'Zane', 'Mira', 'Orion',
-  'Lyra', 'Dax', 'Nova', 'Cade', 'Elena', 'Jax', 'Aria', 'Toren',
+  'Aarav', 'Rohan', 'Priya', 'Kabir', 'Ananya', 'Vikram', 'Neha', 'Siddharth',
+  'Maya', 'Dev', 'Kiran', 'Tara', 'Arjun', 'Isha', 'Rishi', 'Sana',
 ];
 
 const NPC_LINES = [
-  'Obsidian City is huge — check the Tactical Armory west of Central Plaza.',
-  'Apex Motors east of here sells custom hypercars and paint jobs.',
-  'If your Wanted Level spikes, lay low out of police sight or visit Precinct 09.',
-  'Your Personal Safe House and Garage are in the Southwest District!',
-  'Grab a cyber-ramen at Neon Bites if your stamina or health drops.',
-  'Use the Camera button to switch between Back, Front, and Side views.',
-  'You can sit on park benches or relax on your sofa back at the Safe House.',
-  'Need fast cash? Open Missions and run a Neon Courier delivery!',
+  'Walk right up to any suburban house door to step inside and loot cash, ammo, or blue armor!',
+  'Need a fast ride? Open your Smartphone to summon your car, call a bike, or dial cheat codes!',
+  'Apex Motors east of Central Plaza carries Nimbus Superbikes and Twin-Turbine Hypercars.',
+  'Armorer Rex west of the plaza stocks the AK-47, Shotgun, Sniper, and heavy RPG-7.',
+  'Press Aim before shooting your Sniper or AK-47 for razor-sharp laser precision.',
+  'Visit the Metro Job Hub north of Central Plaza for high-paying courier & stunt jobs.',
+  'Your Safe House & Personal Garage are waiting in the Southwest residential district.',
+  'Feeling tired? Sit on any plaza bench or rest inside your Safe House bedroom.',
 ];
 
-const CAR_TINTS = [0x0f172a, 0x991b1b, 0x064e3b, 0x1e3a8a, 0x4c1d95, 0x374151];
+const CAR_TINTS = [0x0f172a, 0xb91c1c, 0x047857, 0x1d4ed8, 0x6d28d9, 0x334155, 0xd97706];
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -198,10 +221,10 @@ function resolveCircleAABB(
 function getDistrictName(x: number, z: number): string {
   const ax = Math.abs(x);
   const az = Math.abs(z);
-  if (ax <= 22 && az <= 22) return 'Central Neon Plaza';
+  if (ax <= 22 && az <= 22) return 'Central Sunlight Plaza';
   if (x < -72 && z > 72) return 'Safe House & Suburbs';
-  if (ax <= 68 && az <= 68) return 'Obsidian Downtown';
-  if (z < -68) return 'Northgate District';
+  if (ax <= 68 && az <= 68) return 'Sunshine Downtown';
+  if (z < -68) return 'Northgate Suburbs';
   if (z > 68) return 'Southside Heights';
   if (x < -68) return 'Westwood Avenue';
   return 'Eastwood Boulevard';
@@ -229,6 +252,11 @@ export class Dark3DGameEngine {
     camStickY: 0,
     steerButton: 0,
     sprint: false,
+    crouch: false,
+    prone: false,
+    aimActive: false,
+    flyUp: false,
+    flyDown: false,
     jumpPressed: false,
     accelerate: false,
     brake: false,
@@ -238,6 +266,7 @@ export class Dark3DGameEngine {
     hornPressed: false,
     interactPressed: false,
     actionPressed: false,
+    meleePressed: false,
   };
 
   // Player state
@@ -253,24 +282,37 @@ export class Dark3DGameEngine {
   private landAnimTimer = 0;
   private health = 100;
   private maxHealth = 100;
+  private armor = 60;
+  private maxArmor = 100;
   private stamina = 100;
   private isSitting = false;
+  private isCrouching = false;
+  private isProne = false;
+  private isFlying = false;
+  private emoteTimer = 0;
+  private reloadUntil = 0;
   private actionCooldown = 0;
   private equippedWeaponMesh: THREE.Group | null = null;
   private currentVehicle: VehicleEntity | null = null;
+
+  // Cheats state
+  private activeCheats: ActiveCheatsState = {
+    superJump: false,
+    superSpeed: false,
+    moonGravity: false,
+    infiniteAmmo: false,
+    infiniteNitro: false,
+  };
 
   // Camera state
   private cameraMode: CameraViewMode = 'back';
   private cameraYaw = Math.PI;
   private cameraPitch = 0.34;
   private cameraDist = 6.2;
+  private zoomLevel = 1.0;
   private currentCamLook = new THREE.Vector3(0, 1.4, 16);
   private titleOrbitAngle = 0.5;
   private camShake = 0;
-
-  // Police & Wanted
-  private wantedLevel = 0;
-  private wantedCooldownTimer = 0;
 
   // Missions & GPS
   private activeMission: ActiveMissionState | null = null;
@@ -278,12 +320,15 @@ export class Dark3DGameEngine {
   private gpsBeaconMesh: THREE.Group | null = null;
   private missionBeaconMesh: THREE.Group | null = null;
 
-  // Entities & Projectiles
+  // Entities & Projectiles & Dynamic Objects
   private vehicles: VehicleEntity[] = [];
   private garageVehicle: VehicleEntity | null = null;
   private npcs: NpcEntity[] = [];
   private bolts: EnergyBolt[] = [];
   private smokePuffs: SmokePuff[] = [];
+  private blastSpheres: BlastSphere[] = [];
+  private droppedPickups: DroppedPickup[] = [];
+  private builtBlocks: THREE.Mesh[] = [];
   private smokeSpawnTimer = 0;
   private dialogue: DialogueState | null = null;
 
@@ -293,6 +338,7 @@ export class Dark3DGameEngine {
   private disposed = false;
   private lastHudEmit = 0;
   private lastSaveTime = 0;
+  private lastRenderTickMs = 0;
   private onLoadingProgress: (p: LoadingProgress) => void;
   private onHudUpdate: (h: HudSnapshot) => void;
   private onSaveUpdate: (s: SaveData) => void;
@@ -331,12 +377,12 @@ export class Dark3DGameEngine {
 
     this.isSoftwareGl = detectSoftwareWebGL();
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.settings.lowRamMode,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.08;
     this.applyRendererQuality();
 
     this.renderer.domElement.style.width = '100%';
@@ -345,7 +391,7 @@ export class Dark3DGameEngine {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0c1120);
+    this.scene.background = new THREE.Color(0x93c5fd);
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
@@ -362,8 +408,11 @@ export class Dark3DGameEngine {
 
   private async initAsync(): Promise<void> {
     try {
-      this.onLoadingProgress({ percent: 8, stage: 'Initializing WebGL & Textures...', ready: false });
-      this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
+      this.onLoadingProgress({ percent: 8, stage: 'Initializing 2GB-Friendly WebGL Textures...', ready: false });
+      this.textures = createProceduralTextures(
+        this.renderer.capabilities.getMaxAnisotropy(),
+        this.settings.lowRamMode || this.settings.quality === 'low',
+      );
 
       this.assets = await loadGltfGameAssets(this.renderer, (percent, stage) => {
         if (!this.disposed) this.onLoadingProgress({ percent, stage, ready: false });
@@ -375,7 +424,7 @@ export class Dark3DGameEngine {
 
       this.onLoadingProgress({
         percent: 94,
-        stage: 'Spawning Player, Dealership, Police & Citizens...',
+        stage: 'Spawning Indian Hero, Motorbikes, Cars & Traffic AI...',
         ready: false,
       });
       this.spawnPlayer();
@@ -406,7 +455,7 @@ export class Dark3DGameEngine {
         new THREE.MeshBasicMaterial({
           color,
           transparent: true,
-          opacity: 0.35,
+          opacity: 0.32,
           side: THREE.DoubleSide,
           depthWrite: false,
         }),
@@ -423,7 +472,7 @@ export class Dark3DGameEngine {
       this.scene.add(g);
       return g;
     };
-    this.gpsBeaconMesh = makeBeacon(0x38bdf8);
+    this.gpsBeaconMesh = makeBeacon(0x0284c7);
     this.missionBeaconMesh = makeBeacon(0xf59e0b);
   }
 
@@ -439,7 +488,7 @@ export class Dark3DGameEngine {
         map: this.textures.contactShadow,
         transparent: true,
         depthWrite: false,
-        opacity: 0.55,
+        opacity: 0.52,
       }),
     );
     shadowPlane.rotation.x = -Math.PI / 2;
@@ -489,19 +538,50 @@ export class Dark3DGameEngine {
       mount.remove(this.equippedWeaponMesh);
       this.equippedWeaponMesh = null;
     }
-    const spec = WEAPON_CATALOG.find((w) => w.id === this.saveData.equippedItem);
-    if (spec) {
-      const mesh = buildWeaponPropMesh(spec.colorHex, spec.category === 'rifle' || spec.category === 'heavy');
+    const weaponId = this.saveData.equippedItem || 'fist';
+    const mesh = buildDetailedWeaponMesh(weaponId);
+    if (mesh) {
       mesh.rotation.x = Math.PI / 2;
       mount.add(mesh);
       this.equippedWeaponMesh = mesh;
     }
   }
 
+  private createAiRiderMesh(jacketHex: number): THREE.Group {
+    const rider = new THREE.Group();
+    const jacketMat = new THREE.MeshStandardMaterial({ color: jacketHex, roughness: 0.65 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2, metalness: 0.7 });
+    const visorMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6 });
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.22), jacketMat);
+    torso.position.set(0, 1.15, -0.2);
+    torso.rotation.x = 0.28;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 8), helmetMat);
+    head.position.set(0, 1.48, -0.08);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.06), visorMat);
+    visor.position.set(0, 1.48, 0.05);
+
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.44, 0.14), pantsMat);
+    legL.position.set(-0.18, 0.68, -0.18);
+    legL.rotation.x = -0.3;
+    const legR = legL.clone();
+    legR.position.x = 0.18;
+
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.1), jacketMat);
+    armL.position.set(-0.24, 1.18, 0.04);
+    armL.rotation.x = -1.0;
+    const armR = armL.clone();
+    armR.position.x = 0.24;
+
+    rider.add(torso, head, visor, legL, legR, armL, armR);
+    return rider;
+  }
+
   private spawnVehicleEntity(opts: {
     id: string;
     name: string;
-    variant: 'sedan' | 'coupe' | 'suv' | 'hyper' | 'police';
+    variant: VehicleVariant;
     x: number;
     z: number;
     yaw: number;
@@ -510,9 +590,10 @@ export class Dark3DGameEngine {
     maxSpeed: number;
     accel: number;
     aiCruise: boolean;
-    isPolice: boolean;
     isPersonalGarageCar: boolean;
   }): VehicleEntity {
+    const isBike =
+      opts.variant === 'sport_bike' || opts.variant === 'super_bike' || opts.variant === 'dirt_bike';
     const gltf = this.assets!.gltfs[opts.variant];
     const carGroup = gltf.scene.clone(true);
     const y = groundHeightAt(opts.x, opts.z);
@@ -521,7 +602,7 @@ export class Dark3DGameEngine {
 
     carGroup.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh && mesh.name === 'BodyHull' && mesh.material && !opts.isPolice) {
+      if (mesh.isMesh && mesh.name === 'BodyHull' && mesh.material) {
         const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
         mat.color.setHex(opts.paintHex);
         mesh.material = mat;
@@ -535,34 +616,29 @@ export class Dark3DGameEngine {
     });
 
     const shadowPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.6, 5.2),
+      new THREE.PlaneGeometry(isBike ? 1.1 : 2.6, isBike ? 2.4 : 5.2),
       new THREE.MeshBasicMaterial({
         map: this.textures!.contactShadow,
         transparent: true,
         depthWrite: false,
-        opacity: 0.5,
+        opacity: 0.45,
       }),
     );
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = 0.015;
     carGroup.add(shadowPlane);
-    this.scene.add(carGroup);
 
     const wheels: THREE.Object3D[] = [];
     const taillights: THREE.Mesh[] = [];
     let chassis: THREE.Object3D | null = null;
     let steerFL: THREE.Object3D | null = null;
     let steerFR: THREE.Object3D | null = null;
-    let lightbarRed: THREE.Mesh | null = null;
-    let lightbarBlue: THREE.Mesh | null = null;
 
     carGroup.traverse((obj) => {
       if (obj.name === 'Chassis') chassis = obj;
       if (obj.name === 'SteerFL') steerFL = obj;
       if (obj.name === 'SteerFR') steerFR = obj;
       if (obj.name.startsWith('Wheel')) wheels.push(obj);
-      if (obj.name === 'LightbarRed') lightbarRed = obj as THREE.Mesh;
-      if (obj.name === 'LightbarBlue') lightbarBlue = obj as THREE.Mesh;
       if ((obj as THREE.Mesh).isMesh && obj.name.startsWith('Taillight')) {
         const m = obj as THREE.Mesh;
         m.material = (m.material as THREE.Material).clone();
@@ -570,11 +646,19 @@ export class Dark3DGameEngine {
       }
     });
 
+    let aiRider: THREE.Group | null = null;
+    if (isBike && opts.aiCruise && chassis) {
+      aiRider = this.createAiRiderMesh(opts.paintHex);
+      (chassis as THREE.Object3D).add(aiRider);
+    }
+
+    this.scene.add(carGroup);
+
     const entity: VehicleEntity = {
       id: opts.id,
       name: opts.name,
       variant: opts.variant,
-      isPolice: opts.isPolice,
+      isBike,
       isPersonalGarageCar: opts.isPersonalGarageCar,
       group: carGroup,
       chassis,
@@ -582,8 +666,7 @@ export class Dark3DGameEngine {
       steerFR,
       wheels,
       taillights,
-      lightbarRed,
-      lightbarBlue,
+      aiRider,
       x: opts.x,
       y,
       z: opts.z,
@@ -605,57 +688,60 @@ export class Dark3DGameEngine {
 
   private spawnVehicles(): void {
     if (!this.assets || !this.textures) return;
-    // Ambient & Parked City Cars
-    const spawns: Array<{ x: number; z: number; yaw: number; variant: 'sedan' | 'coupe' | 'suv' | 'hyper'; name: string; ai: boolean }> = [
-      { x: -19, z: 10, yaw: 0, variant: 'coupe', name: 'Spectre GT', ai: false },
+    const spawns: Array<{
+      x: number;
+      z: number;
+      yaw: number;
+      variant: VehicleVariant;
+      name: string;
+      ai: boolean;
+      paint?: number;
+    }> = [
+      { x: -18, z: 10, yaw: 0, variant: 'coupe', name: 'Spectre GT Coupe', ai: false },
       { x: 20, z: -12, yaw: Math.PI, variant: 'sedan', name: 'Obsidian Sedan', ai: false },
-      { x: -6, z: -20, yaw: Math.PI / 2, variant: 'suv', name: 'Titan 4x4', ai: false },
-      { x: -75, z: 0, yaw: 0, variant: 'sedan', name: 'Metro Cruiser', ai: true },
-      { x: 75, z: 0, yaw: Math.PI, variant: 'coupe', name: 'Viper V8', ai: true },
-      { x: 0, z: 75, yaw: Math.PI / 2, variant: 'hyper', name: 'Phantom Hyper', ai: false },
+      { x: -6, z: -20, yaw: Math.PI / 2, variant: 'suv', name: 'Titan 4x4 SUV', ai: false },
+      { x: 8, z: 19, yaw: -Math.PI / 2, variant: 'sport_bike', name: 'Street Sport R1', ai: false, paint: 0xdc2626 },
+      { x: -16, z: -14, yaw: Math.PI / 4, variant: 'dirt_bike', name: 'Cross Dirt Bike', ai: false, paint: 0x16a34a },
+      { x: 0, z: 75, yaw: Math.PI / 2, variant: 'hyper', name: 'Phantom V12 Hyper', ai: false },
+      // AI Traffic Cars & Motorbikes driven by NPCs across city streets
+      { x: -72, z: -18, yaw: 0, variant: 'sedan', name: 'City Taxi Sedan', ai: true, paint: 0xeab308 },
+      { x: 72, z: 14, yaw: Math.PI, variant: 'coupe', name: 'Street Coupe', ai: true, paint: 0x1d4ed8 },
+      { x: 24, z: -72, yaw: Math.PI / 2, variant: 'sport_bike', name: 'Rider Sport Bike', ai: true, paint: 0xef4444 },
+      { x: -24, z: 72, yaw: -Math.PI / 2, variant: 'super_bike', name: 'Rider Superbike V4', ai: true, paint: 0x0284c7 },
+      { x: 72, z: -72, yaw: 0, variant: 'suv', name: 'Metro Utility SUV', ai: true, paint: 0x065f46 },
     ];
     spawns.forEach((sp, i) => {
+      const isBike =
+        sp.variant === 'sport_bike' || sp.variant === 'super_bike' || sp.variant === 'dirt_bike';
       this.spawnVehicleEntity({
-        id: `car_${i}`,
+        id: `veh_${i}`,
         name: sp.name,
         variant: sp.variant,
         x: sp.x,
         z: sp.z,
         yaw: sp.yaw,
-        paintHex: CAR_TINTS[i % CAR_TINTS.length],
+        paintHex: sp.paint ?? CAR_TINTS[i % CAR_TINTS.length],
         accentHex: 0x38bdf8,
-        maxSpeed: sp.variant === 'hyper' ? 38 : sp.variant === 'coupe' ? 31 : sp.variant === 'sedan' ? 25 : 22,
-        accel: sp.variant === 'hyper' ? 21 : sp.variant === 'coupe' ? 16 : 13,
+        maxSpeed:
+          sp.variant === 'super_bike'
+            ? 46
+            : sp.variant === 'hyper'
+              ? 42
+              : sp.variant === 'sport_bike'
+                ? 38
+                : sp.variant === 'coupe'
+                  ? 34
+                  : sp.variant === 'dirt_bike'
+                    ? 33
+                    : sp.variant === 'sedan'
+                      ? 28
+                      : 25,
+        accel: isBike ? 25 : sp.variant === 'hyper' ? 22 : sp.variant === 'coupe' ? 17 : 14,
         aiCruise: sp.ai,
-        isPolice: false,
         isPersonalGarageCar: false,
       });
     });
 
-    // 3 Police Patrol Cruisers (2 parked at Precinct 09 + 1 cruising)
-    [
-      { x: -12, z: -38, yaw: Math.PI / 2, ai: false },
-      { x: 12, z: -38, yaw: -Math.PI / 2, ai: true },
-      { x: -24, z: 72, yaw: 0, ai: true },
-    ].forEach((p, idx) => {
-      this.spawnVehicleEntity({
-        id: `police_${idx}`,
-        name: 'Police Interceptor',
-        variant: 'police',
-        x: p.x,
-        z: p.z,
-        yaw: p.yaw,
-        paintHex: 0x0f172a,
-        accentHex: 0x3b82f6,
-        maxSpeed: 32,
-        accel: 18,
-        aiCruise: p.ai,
-        isPolice: true,
-        isPersonalGarageCar: false,
-      });
-    });
-
-    // Personal Garage Vehicle
     this.syncPersonalGarageVehicle();
   }
 
@@ -689,7 +775,6 @@ export class Dark3DGameEngine {
       maxSpeed: spec.maxSpeed * boost,
       accel: spec.accel * boost,
       aiCruise: false,
-      isPolice: false,
       isPersonalGarageCar: true,
     });
   }
@@ -697,8 +782,7 @@ export class Dark3DGameEngine {
   private spawnNpcs(): void {
     if (!this.assets || !this.textures) return;
     const citizenGltf = this.assets.gltfs.npc;
-    const policeGltf = this.assets.gltfs.police_npc;
-    const outfitColors = [0x334155, 0x4c1d95, 0x7c2d12, 0x065f46, 0x1e40af, 0x581c87];
+    const outfitColors = [0x334155, 0x4c1d95, 0x7c2d12, 0x065f46, 0x1e40af, 0x581c87, 0xb45309];
 
     const addNpc = (opts: {
       id: string;
@@ -711,8 +795,7 @@ export class Dark3DGameEngine {
       jacketColor: number;
       visorColor: number;
     }) => {
-      const gltf = opts.role === 'police' ? policeGltf : citizenGltf;
-      const npcGroup = gltf.scene.clone(true);
+      const npcGroup = citizenGltf.scene.clone(true);
       npcGroup.position.set(opts.x, groundHeightAt(opts.x, opts.z), opts.z);
       npcGroup.rotation.y = opts.yaw;
 
@@ -738,7 +821,7 @@ export class Dark3DGameEngine {
           map: this.textures!.contactShadow,
           transparent: true,
           depthWrite: false,
-          opacity: 0.45,
+          opacity: 0.42,
         }),
       );
       shadowPlane.rotation.x = -Math.PI / 2;
@@ -748,8 +831,7 @@ export class Dark3DGameEngine {
 
       const mixer = new THREE.AnimationMixer(npcGroup);
       const actions: Record<string, THREE.AnimationAction> = {};
-      const activeGltf = opts.role === 'police' ? policeGltf : citizenGltf;
-      for (const clip of activeGltf.animations) {
+      for (const clip of citizenGltf.animations) {
         actions[clip.name] = mixer.clipAction(clip);
       }
       actions[opts.fixed ? 'Idle' : 'Walk']?.play();
@@ -771,20 +853,20 @@ export class Dark3DGameEngine {
         yaw: opts.yaw,
         targetX: target.x,
         targetZ: target.z,
-        speed: opts.role === 'police' ? 3.2 : 1.9 + Math.random() * 0.5,
-        hp: opts.role === 'police' ? 120 : 80,
-        maxHp: opts.role === 'police' ? 120 : 80,
+        speed: 1.9 + Math.random() * 0.55,
+        hp: 80,
+        maxHp: 80,
         respawnTimer: 0,
         pauseTimer: 0,
         waveTimer: 0,
-        shootCooldown: 0,
         lineIndex: Math.floor(Math.random() * NPC_LINES.length),
+        assignedCarId: null,
       });
     };
 
-    // 18 Roaming Citizens
     const sidewalkEdges = [-108, -84, -60, -36, -12, 12, 36, 60, 84, 108];
-    for (let i = 0; i < 18; i++) {
+    const npcCount = this.settings.lowRamMode ? 12 : 20;
+    for (let i = 0; i < npcCount; i++) {
       const sx = sidewalkEdges[i % sidewalkEdges.length] + (i % 2 === 0 ? 1.5 : -1.5);
       const sz = sidewalkEdges[(i * 3 + 2) % sidewalkEdges.length];
       addNpc({
@@ -800,27 +882,7 @@ export class Dark3DGameEngine {
       });
     }
 
-    // 4 Police Officers
-    [
-      { x: -8, z: -36 },
-      { x: 8, z: -36 },
-      { x: -36, z: 36 },
-      { x: 36, z: -36 },
-    ].forEach((p, idx) => {
-      addNpc({
-        id: `officer_${idx}`,
-        name: `Officer ${idx + 1}`,
-        role: 'police',
-        x: p.x,
-        z: p.z,
-        yaw: 0,
-        fixed: false,
-        jacketColor: 0x1e3a8a,
-        visorColor: 0x38bdf8,
-      });
-    });
-
-    // Fixed Shopkeeper & Medic & Dealership Manager NPCs inside buildings
+    // Shopkeepers, Medic & Metro Job Coordinator (Zero Police Officers!)
     addNpc({
       id: 'npc_armory',
       name: 'Armorer Rex',
@@ -854,6 +916,17 @@ export class Dark3DGameEngine {
       jacketColor: 0xe2e8f0,
       visorColor: 0xf43f5e,
     });
+    addNpc({
+      id: 'npc_job_coordinator',
+      name: 'Dispatcher Vikram',
+      role: 'shopkeeper',
+      x: 0,
+      z: -51.2,
+      yaw: 0,
+      fixed: true,
+      jacketColor: 0x065f46,
+      visorColor: 0x34d399,
+    });
   }
 
   private pickNextNpcWaypoint(curX: number, curZ: number): { x: number; z: number } {
@@ -872,7 +945,6 @@ export class Dark3DGameEngine {
       this.clock.getDelta();
     } else if (next === 'paused') {
       this.audio.updateVehicleEngine(false, 0);
-      this.audio.updatePoliceSiren(false, 0);
       this.persistSave();
     }
   }
@@ -886,25 +958,30 @@ export class Dark3DGameEngine {
     this.saveData.settings = { ...next };
     this.audio.setMuted(next.muted);
     this.audio.setVolumes(next.musicVolume, next.sfxVolume);
-    this.audio.updateWeatherRain(
-      next.weather === 'rain' || next.weather === 'storm',
-      next.weather === 'storm',
-    );
+    this.audio.updateWeatherRain(next.weather === 'rain', false);
     this.applyRendererQuality();
     if (this.world) {
-      this.world.sunLight.castShadow = !this.isSoftwareGl && next.shadows && next.quality !== 'low';
+      this.world.sunLight.castShadow =
+        !this.isSoftwareGl && next.shadows && next.quality !== 'low' && !next.lowRamMode;
+      this.world.sunLight.shadow.mapSize.setScalar(next.lowRamMode || next.quality === 'low' ? 1024 : 2048);
     }
   }
 
   private applyRendererQuality(): void {
-    const baseDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const baseDpr =
+      this.isSoftwareGl || this.settings.lowRamMode ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     const qualityMult =
-      this.settings.quality === 'high' ? 1.0 : this.settings.quality === 'medium' ? 0.85 : 0.7;
+      this.settings.lowRamMode || this.settings.quality === 'low'
+        ? 0.72
+        : this.settings.quality === 'medium'
+          ? 0.88
+          : 1.0;
     const pixelRatio = this.isSoftwareGl
       ? 1
-      : Math.max(0.6, Math.min(2, baseDpr * qualityMult * this.settings.resolutionScale));
+      : Math.max(0.6, Math.min(this.settings.lowRamMode ? 1.0 : 2, baseDpr * qualityMult * this.settings.resolutionScale));
     this.renderer.setPixelRatio(pixelRatio);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows && this.settings.quality !== 'low';
+    this.renderer.shadowMap.enabled =
+      !this.isSoftwareGl && this.settings.shadows && this.settings.quality !== 'low' && !this.settings.lowRamMode;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(
       Math.max(1, this.container.clientWidth),
@@ -931,8 +1008,205 @@ export class Dark3DGameEngine {
     this.input.sprint = active;
   }
 
+  public setAiming(active: boolean): void {
+    this.input.aimActive = active;
+  }
+
+  public setFlyVertical(up: boolean, down: boolean): void {
+    this.input.flyUp = up;
+    this.input.flyDown = down;
+  }
+
+  public toggleCrouch(): void {
+    if (this.currentVehicle) return;
+    this.isSitting = false;
+    this.isProne = false;
+    this.isCrouching = !this.isCrouching;
+    this.onNotify(this.isCrouching ? 'Crouch Stance' : 'Standing Stance', 'info');
+  }
+
+  public toggleProne(): void {
+    if (this.currentVehicle) return;
+    this.isSitting = false;
+    this.isCrouching = false;
+    this.isProne = !this.isProne;
+    this.onNotify(this.isProne ? 'Prone Stealth Stance' : 'Standing Stance', 'info');
+  }
+
+  public toggleFly(): void {
+    if (this.currentVehicle) this.exitVehicle();
+    this.isSitting = false;
+    this.isCrouching = false;
+    this.isProne = false;
+    this.isFlying = !this.isFlying;
+    if (this.isFlying) {
+      this.playerPos.y = Math.max(this.playerPos.y + 1.8, 3.0);
+      this.playerVelY = 0;
+    }
+    this.onNotify(this.isFlying ? 'Sky Flight Activated (Jump=Up, Crouch=Down)' : 'Landed to Foot Mode', 'info');
+  }
+
+  public triggerEmote(): void {
+    if (this.currentVehicle) return;
+    this.isSitting = false;
+    this.emoteTimer = 1.15;
+    this.switchPlayerAnim('Wave', 0.1);
+    this.audio.playNpcGreet();
+    this.onNotify('Hero Emote!', 'info');
+  }
+
+  public buildCrateBlock(): void {
+    if (!this.world || this.currentVehicle) return;
+    if (this.builtBlocks.length >= 16) {
+      const oldest = this.builtBlocks.shift()!;
+      this.scene.remove(oldest);
+      oldest.geometry.dispose();
+      (oldest.material as THREE.Material).dispose();
+    }
+    const bx = this.playerPos.x + Math.sin(this.playerYaw) * 2.1;
+    const bz = this.playerPos.z + Math.cos(this.playerYaw) * 2.1;
+    const by = groundHeightAt(bx, bz) + 0.65;
+
+    const crate = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 1.3, 1.4),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.45 }),
+    );
+    crate.position.set(bx, by, bz);
+    crate.rotation.y = this.playerYaw;
+    crate.castShadow = true;
+    crate.receiveShadow = true;
+    this.scene.add(crate);
+    this.builtBlocks.push(crate);
+
+    this.world.colliders.push({
+      minX: bx - 0.7,
+      maxX: bx + 0.7,
+      minZ: bz - 0.7,
+      maxZ: bz + 0.7,
+      height: 1.35,
+      kind: 'prop',
+    });
+    this.audio.playLand();
+    this.onNotify('Built Tactical Barrier Crate!', 'info');
+  }
+
+  public dropEquippedWeapon(): void {
+    const id = this.saveData.equippedItem;
+    if (!id || id === 'fist') {
+      this.onNotify('Cannot drop Combat Fist — switch to a firearm to drop!', 'warn');
+      return;
+    }
+    const spec = WEAPON_CATALOG.find((w) => w.id === id);
+    const dx = this.playerPos.x + Math.sin(this.playerYaw) * 1.4;
+    const dz = this.playerPos.z + Math.cos(this.playerYaw) * 1.4;
+    const dropGroup = new THREE.Group();
+    const gunMesh = buildDetailedWeaponMesh(id);
+    if (gunMesh) {
+      gunMesh.scale.setScalar(1.35);
+      dropGroup.add(gunMesh);
+    }
+    dropGroup.position.set(dx, groundHeightAt(dx, dz) + 0.45, dz);
+    this.scene.add(dropGroup);
+
+    this.droppedPickups.push({
+      id: `drop_${Date.now()}`,
+      weaponId: id,
+      kind: 'weapon',
+      label: `Pick Up ${spec?.name || id}`,
+      mesh: dropGroup,
+      x: dx,
+      z: dz,
+    });
+
+    this.saveData.ownedItems = this.saveData.ownedItems.filter((item) => item !== id);
+    this.saveData.equippedItem = 'fist';
+    this.refreshEquippedWeaponMesh();
+    this.audio.playPickup();
+    this.onNotify(`Dropped ${spec?.name || id} on ground`, 'info');
+    this.persistSave();
+  }
+
+  public triggerPickup(): void {
+    // 1. Check nearby dropped pickups first
+    for (let i = 0; i < this.droppedPickups.length; i++) {
+      const dp = this.droppedPickups[i];
+      if (Math.hypot(dp.x - this.playerPos.x, dp.z - this.playerPos.z) < 3.0) {
+        this.collectDroppedPickup(i);
+        return;
+      }
+    }
+    // 2. Check nearby house loot crates
+    if (this.world) {
+      for (const loot of this.world.lootItems) {
+        if (loot.cooldown <= 0 && Math.hypot(loot.x - this.playerPos.x, loot.z - this.playerPos.z) < 3.0) {
+          this.collectLootCrate(loot);
+          return;
+        }
+      }
+    }
+    this.onNotify('Walk closer to a Loot Crate or Dropped Item to pick up!', 'info');
+  }
+
+  public selectWeaponSlot(slotIdx: number): void {
+    const spec = WEAPON_CATALOG[slotIdx];
+    if (!spec) return;
+    if (spec.id !== 'fist' && !this.saveData.ownedItems.includes(spec.id)) {
+      this.onNotify(`${spec.name} locked! Buy at Armory or dial Cheat 3001.`, 'warn');
+      return;
+    }
+    this.saveData.equippedItem = spec.id;
+    this.reloadUntil = 0;
+    this.refreshEquippedWeaponMesh();
+    this.audio.playCarDoor();
+    this.onNotify(`Equipped: ${spec.name}`, 'info');
+    this.persistSave();
+  }
+
+  public reloadWeapon(): void {
+    const id = this.saveData.equippedItem;
+    const spec = WEAPON_CATALOG.find((w) => w.id === id);
+    if (!spec || spec.clipSize <= 0) {
+      this.onNotify('Melee weapon does not require reload.', 'info');
+      return;
+    }
+    const ammo = this.saveData.weaponAmmo[id] || { inClip: 0, reserve: 0 };
+    if (ammo.inClip >= spec.clipSize) {
+      this.onNotify('Magazine already full!', 'info');
+      return;
+    }
+    if (ammo.reserve <= 0 && !this.activeCheats.infiniteAmmo) {
+      this.onNotify('No reserve ammo! Buy ammo or loot houses.', 'warn');
+      return;
+    }
+    const now = performance.now();
+    if (now < this.reloadUntil) return;
+    this.reloadUntil = now + spec.reloadSec * 1000;
+    this.switchPlayerAnim('Reload', 0.1);
+    this.audio.playReload();
+
+    window.setTimeout(() => {
+      if (this.disposed) return;
+      const cur = this.saveData.weaponAmmo[id] || { inClip: 0, reserve: 0 };
+      const needed = spec.clipSize - cur.inClip;
+      if (this.activeCheats.infiniteAmmo) {
+        cur.inClip = spec.clipSize;
+      } else {
+        const take = Math.min(needed, cur.reserve);
+        cur.inClip += take;
+        cur.reserve -= take;
+      }
+      this.saveData.weaponAmmo[id] = cur;
+      this.reloadUntil = 0;
+      this.persistSave();
+    }, spec.reloadSec * 900);
+  }
+
   public triggerJump(): void {
     this.input.jumpPressed = true;
+  }
+
+  public triggerMeleeAttack(): void {
+    this.input.meleePressed = true;
   }
 
   public setDrivePedals(accelerate: boolean, brake: boolean): void {
@@ -964,6 +1238,249 @@ export class Dark3DGameEngine {
 
   public triggerAction(): void {
     this.input.actionPressed = true;
+  }
+
+  public enterNearestVehicle(preferBike = false): void {
+    if (this.currentVehicle) {
+      this.exitVehicle();
+      return;
+    }
+    let best: VehicleEntity | null = null;
+    let bestDist = 7.5;
+    for (const v of this.vehicles) {
+      if (preferBike && !v.isBike) continue;
+      const d = Math.hypot(v.x - this.playerPos.x, v.z - this.playerPos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    if (best) {
+      this.enterVehicle(best);
+    } else if (preferBike) {
+      this.summonVehicleByType(true);
+    } else {
+      this.onNotify('Move closer to a Car or summon one from Phone!', 'info');
+    }
+  }
+
+  public exitVehicleAction(): void {
+    if (this.currentVehicle) this.exitVehicle();
+  }
+
+  public adjustCameraZoom(delta: number): void {
+    this.zoomLevel = Math.max(0.6, Math.min(1.6, Number((this.zoomLevel + delta).toFixed(2))));
+    this.cameraDist = (this.currentVehicle ? 7.6 : 6.2) * this.zoomLevel;
+  }
+
+  public sendQuickChat(message: string): void {
+    this.dialogue = {
+      speaker: 'You (Radio)',
+      text: message,
+      until: performance.now() + 3600,
+    };
+    this.audio.playNpcGreet();
+  }
+
+  public summonVehicleByType(preferBike: boolean): void {
+    if (this.currentVehicle) this.exitVehicle();
+    const spawnX = this.playerPos.x + Math.sin(this.playerYaw) * 3.8;
+    const spawnZ = this.playerPos.z + Math.cos(this.playerYaw) * 3.8;
+    const spec = preferBike
+      ? CAR_CATALOG.find((c) => c.isBike && this.saveData.ownedCars.some((o) => o.modelId === c.id)) ||
+        CAR_CATALOG.find((c) => c.id === 'sport_bike')!
+      : CAR_CATALOG.find((c) => !c.isBike && c.id === this.saveData.activeGarageCarId) ||
+        CAR_CATALOG.find((c) => !c.isBike)!;
+
+    const veh = this.spawnVehicleEntity({
+      id: `summon_${Date.now()}`,
+      name: `${spec.name} (Delivered)`,
+      variant: spec.variant,
+      x: spawnX,
+      z: spawnZ,
+      yaw: this.playerYaw + Math.PI / 2,
+      paintHex: spec.defaultPaint,
+      accentHex: 0x38bdf8,
+      maxSpeed: spec.maxSpeed,
+      accel: spec.accel,
+      aiCruise: false,
+      isPersonalGarageCar: false,
+    });
+    this.audio.playCarDoor();
+    this.onNotify(`${spec.name} delivered right beside you!`, 'info');
+    if (preferBike) {
+      this.enterVehicle(veh);
+    }
+  }
+
+  public callPhoneContact(contactId: string): { line: string } {
+    this.audio.playPhoneRing();
+    const contact = PHONE_CONTACTS.find((c) => c.id === contactId);
+    if (!contact) return { line: 'No signal.' };
+    const line = contact.lines[Math.floor(Math.random() * contact.lines.length)];
+    this.dialogue = { speaker: `Phone · ${contact.name}`, text: line, until: performance.now() + 5000 };
+
+    if (contact.actionType === 'summon_car') {
+      this.summonVehicleByType(false);
+    } else if (contact.actionType === 'summon_bike') {
+      this.summonVehicleByType(true);
+    } else if (contact.actionType === 'heal_drop') {
+      this.spawnSupplyDropAhead();
+    }
+    return { line };
+  }
+
+  public spawnSupplyDropAhead(): void {
+    const dx = this.playerPos.x + Math.sin(this.playerYaw) * 2.5;
+    const dz = this.playerPos.z + Math.cos(this.playerYaw) * 2.5;
+    const g = new THREE.Group();
+    const crate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 0.65, 0.85),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.9 }),
+    );
+    g.add(crate);
+    g.position.set(dx, groundHeightAt(dx, dz) + 0.55, dz);
+    this.scene.add(g);
+    this.droppedPickups.push({
+      id: `supply_${Date.now()}`,
+      kind: 'supply',
+      label: 'Supply Airdrop (+HP, +Armor, +Ammo)',
+      mesh: g,
+      x: dx,
+      z: dz,
+    });
+    this.audio.playPickup();
+    this.onNotify('Supply Crate dropped ahead! Walk up or press Pick Up.', 'info');
+  }
+
+  public executeCheatCode(rawCode: string): { ok: boolean; title: string } {
+    const clean = rawCode.trim().toUpperCase();
+    const cheat = CHEAT_CODES.find((c) => c.code === clean || c.alias === clean);
+    if (!cheat) {
+      this.onNotify(`Invalid Cheat Code: ${clean}`, 'warn');
+      return { ok: false, title: 'Invalid Code' };
+    }
+
+    const spawnAhead = (variant: VehicleVariant, name: string, paintHex: number) => {
+      const sx = this.playerPos.x + Math.sin(this.playerYaw) * 4.2;
+      const sz = this.playerPos.z + Math.cos(this.playerYaw) * 4.2;
+      const spec = CAR_CATALOG.find((c) => c.variant === variant);
+      this.spawnVehicleEntity({
+        id: `cheat_${variant}_${Date.now()}`,
+        name: `${name} (Cheat)`,
+        variant,
+        x: sx,
+        z: sz,
+        yaw: this.playerYaw + Math.PI / 2,
+        paintHex,
+        accentHex: 0xf59e0b,
+        maxSpeed: spec?.maxSpeed ?? 36,
+        accel: spec?.accel ?? 22,
+        aiCruise: false,
+        isPersonalGarageCar: false,
+      });
+    };
+
+    switch (cheat.id) {
+      case 'spawn_sport_bike':
+        spawnAhead('sport_bike', 'Street Sport R1', 0xdc2626);
+        break;
+      case 'spawn_super_bike':
+        spawnAhead('super_bike', 'Ninja Superbike V4', 0x0284c7);
+        break;
+      case 'spawn_dirt_bike':
+        spawnAhead('dirt_bike', 'Cross Dirt Bike', 0x16a34a);
+        break;
+      case 'spawn_hyper':
+        spawnAhead('hyper', 'Phantom V12 Hyper', 0xb91c1c);
+        break;
+      case 'spawn_coupe':
+        spawnAhead('coupe', 'Spectre GT Coupe', 0x1d4ed8);
+        break;
+      case 'spawn_suv':
+        spawnAhead('suv', 'Titan 4x4 SUV', 0x065f46);
+        break;
+      case 'spawn_sedan':
+        spawnAhead('sedan', 'Obsidian Sedan', 0x1e293b);
+        break;
+      case 'full_health':
+        this.health = this.maxHealth;
+        break;
+      case 'full_armor':
+        this.armor = this.maxArmor;
+        break;
+      case 'max_vitals':
+        this.health = this.maxHealth;
+        this.armor = this.maxArmor;
+        this.stamina = 100;
+        break;
+      case 'add_cash':
+        this.saveData.money += 25000;
+        break;
+      case 'infinite_nitro':
+        this.activeCheats.infiniteNitro = !this.activeCheats.infiniteNitro;
+        break;
+      case 'unlock_all_weapons':
+        for (const w of WEAPON_CATALOG) {
+          if (!this.saveData.ownedItems.includes(w.id)) this.saveData.ownedItems.push(w.id);
+          this.saveData.weaponAmmo[w.id] = { inClip: w.clipSize, reserve: w.maxReserve };
+        }
+        this.saveData.equippedItem = 'ak47';
+        this.refreshEquippedWeaponMesh();
+        break;
+      case 'max_ammo':
+        for (const w of WEAPON_CATALOG) {
+          this.saveData.weaponAmmo[w.id] = { inClip: w.clipSize, reserve: w.maxReserve };
+        }
+        break;
+      case 'infinite_ammo':
+        this.activeCheats.infiniteAmmo = !this.activeCheats.infiniteAmmo;
+        break;
+      case 'equip_rpg':
+        if (!this.saveData.ownedItems.includes('rpg')) this.saveData.ownedItems.push('rpg');
+        this.saveData.weaponAmmo.rpg = { inClip: 1, reserve: 12 };
+        this.saveData.equippedItem = 'rpg';
+        this.refreshEquippedWeaponMesh();
+        break;
+      case 'equip_sniper':
+        if (!this.saveData.ownedItems.includes('sniper')) this.saveData.ownedItems.push('sniper');
+        this.saveData.weaponAmmo.sniper = { inClip: 5, reserve: 40 };
+        this.saveData.equippedItem = 'sniper';
+        this.refreshEquippedWeaponMesh();
+        break;
+      case 'super_jump':
+        this.activeCheats.superJump = !this.activeCheats.superJump;
+        break;
+      case 'super_speed':
+        this.activeCheats.superSpeed = !this.activeCheats.superSpeed;
+        break;
+      case 'fly_mode':
+        this.toggleFly();
+        break;
+      case 'moon_gravity':
+        this.activeCheats.moonGravity = !this.activeCheats.moonGravity;
+        break;
+      case 'repair_vehicle': {
+        const target = this.currentVehicle || this.garageVehicle;
+        if (target) {
+          target.engineHealth = 100;
+          target.fuel = 100;
+          target.nitro = 100;
+        }
+        break;
+      }
+      case 'supply_drop':
+        this.spawnSupplyDropAhead();
+        break;
+      case 'tp_downtown':
+        this.teleportToLandmark(0, 0);
+        break;
+    }
+
+    this.audio.playCheatSuccess();
+    this.onNotify(`CHEAT ACTIVATED: ${cheat.title}`, 'mission');
+    this.persistSave();
+    return { ok: true, title: cheat.title };
   }
 
   public repairAndRefuelGarageVehicle(): void {
@@ -1010,18 +1527,21 @@ export class Dark3DGameEngine {
   public respawnPlayer(): void {
     if (this.currentVehicle) this.exitVehicle();
     this.isSitting = false;
+    this.isFlying = false;
+    this.isCrouching = false;
+    this.isProne = false;
     this.playerPos.set(0, 0.11, 16);
     this.playerVelY = 0;
     this.health = 100;
+    this.armor = 60;
     this.stamina = 100;
-    this.wantedLevel = 0;
-    this.wantedCooldownTimer = 0;
     this.emitHud();
   }
 
   public teleportToLandmark(x: number, z: number): void {
     if (this.currentVehicle) this.exitVehicle();
     this.isSitting = false;
+    this.isFlying = false;
     this.playerPos.set(x, groundHeightAt(x, z), z + 10);
     this.playerVelY = 0;
     this.emitHud();
@@ -1053,9 +1573,6 @@ export class Dark3DGameEngine {
       targetZ: tpl.targetZ,
       timeLeft: tpl.timeLimit,
     };
-    if (tpl.kind === 'chase') {
-      this.increaseWanted(2);
-    }
     if (this.missionBeaconMesh) {
       this.missionBeaconMesh.position.set(tpl.targetX, 0.1, tpl.targetZ);
       this.missionBeaconMesh.visible = true;
@@ -1082,11 +1599,17 @@ export class Dark3DGameEngine {
     this.persistSave();
   }
 
-  public buyOrEquipWeapon(itemId: string): void {
+  public buyOrEquipWeapon(itemId: WeaponId): void {
     const spec = WEAPON_CATALOG.find((w) => w.id === itemId);
     if (!spec) return;
     if (this.saveData.ownedItems.includes(itemId)) {
       this.saveData.equippedItem = itemId;
+      // Top up reserve ammo on visit if low
+      const rec = this.saveData.weaponAmmo[itemId] || { inClip: spec.clipSize, reserve: spec.maxReserve };
+      if (rec.reserve < spec.clipSize * 2) {
+        rec.reserve = spec.maxReserve;
+        this.saveData.weaponAmmo[itemId] = rec;
+      }
       this.refreshEquippedWeaponMesh();
       this.onNotify(`Equipped ${spec.name}`, 'info');
       this.persistSave();
@@ -1098,6 +1621,7 @@ export class Dark3DGameEngine {
     }
     this.saveData.money -= spec.price;
     this.saveData.ownedItems.push(itemId);
+    this.saveData.weaponAmmo[itemId] = { inClip: spec.clipSize, reserve: spec.maxReserve };
     this.saveData.equippedItem = itemId;
     this.refreshEquippedWeaponMesh();
     this.audio.playCash();
@@ -1105,13 +1629,17 @@ export class Dark3DGameEngine {
     this.persistSave();
   }
 
-  public sellWeapon(itemId: string): void {
+  public sellWeapon(itemId: WeaponId): void {
+    if (itemId === 'fist') {
+      this.onNotify('Combat Fist is permanent!', 'warn');
+      return;
+    }
     const spec = WEAPON_CATALOG.find((w) => w.id === itemId);
     if (!spec || !this.saveData.ownedItems.includes(itemId)) return;
     const refund = Math.round(spec.price * 0.7);
     this.saveData.ownedItems = this.saveData.ownedItems.filter((id) => id !== itemId);
     if (this.saveData.equippedItem === itemId) {
-      this.saveData.equippedItem = this.saveData.ownedItems[0] || null;
+      this.saveData.equippedItem = 'fist';
       this.refreshEquippedWeaponMesh();
     }
     this.addMoney(refund, `Sold ${spec.name}`);
@@ -1200,6 +1728,7 @@ export class Dark3DGameEngine {
   }
 
   public toggleHouseStorageItem(itemId: string): void {
+    if (itemId === 'fist') return;
     if (this.saveData.houseStorageItems.includes(itemId)) {
       this.saveData.houseStorageItems = this.saveData.houseStorageItems.filter((i) => i !== itemId);
       if (!this.saveData.ownedItems.includes(itemId)) this.saveData.ownedItems.push(itemId);
@@ -1207,7 +1736,7 @@ export class Dark3DGameEngine {
     } else if (this.saveData.ownedItems.includes(itemId)) {
       this.saveData.houseStorageItems.push(itemId);
       if (this.saveData.equippedItem === itemId) {
-        this.saveData.equippedItem = null;
+        this.saveData.equippedItem = 'fist';
         this.refreshEquippedWeaponMesh();
       }
       this.onNotify('Stored item safely in House locker', 'info');
@@ -1222,11 +1751,6 @@ export class Dark3DGameEngine {
     this.refreshEquippedWeaponMesh();
     this.syncPersonalGarageVehicle();
     this.respawnPlayer();
-    this.persistSave();
-  }
-
-  public setTimeOfDay(hour: number): void {
-    this.saveData.timeOfDay = ((hour % 24) + 24) % 24;
     this.persistSave();
   }
 
@@ -1257,7 +1781,7 @@ export class Dark3DGameEngine {
     this.renderer.setSize(w, h, false);
   };
 
-  private switchPlayerAnim(next: string, fade = 0.16): void {
+  private switchPlayerAnim(next: string, fade = 0.14): void {
     if (this.activePlayerAnim === next) return;
     const prevAction = this.playerActions[this.activePlayerAnim];
     const nextAction = this.playerActions[next];
@@ -1277,20 +1801,21 @@ export class Dark3DGameEngine {
     npc.activeAction = next;
   }
 
-  private increaseWanted(amount: number): void {
-    const prev = this.wantedLevel;
-    this.wantedLevel = Math.min(5, this.wantedLevel + amount);
-    this.wantedCooldownTimer = 18;
-    if (this.wantedLevel > prev) {
-      this.onNotify(`WANTED LEVEL ★ ${this.wantedLevel}`, 'warn');
-    }
-  }
-
   private findNearbyInteraction(): NearbyInteraction | null {
     if (this.currentVehicle) return null;
 
-    // 1. Check building / furniture interactive zones
+    for (const dp of this.droppedPickups) {
+      if (Math.hypot(dp.x - this.playerPos.x, dp.z - this.playerPos.z) < 2.6) {
+        return { type: 'dropped_item', id: dp.id, label: dp.label };
+      }
+    }
+
     if (this.world) {
+      for (const loot of this.world.lootItems) {
+        if (loot.cooldown <= 0 && Math.hypot(loot.x - this.playerPos.x, loot.z - this.playerPos.z) < 2.4) {
+          return { type: 'loot_crate', id: loot.id, label: `Loot ${loot.label}` };
+        }
+      }
       for (const zone of this.world.interactiveZones) {
         if (Math.hypot(zone.x - this.playerPos.x, zone.z - this.playerPos.z) < zone.radius) {
           return { type: zone.kind, id: zone.id, label: zone.label };
@@ -1298,21 +1823,23 @@ export class Dark3DGameEngine {
       }
     }
 
-    // 2. Check closest vehicle
-    let bestCar: VehicleEntity | null = null;
-    let bestCarDist = 3.9;
-    for (const car of this.vehicles) {
-      const dist = Math.hypot(car.x - this.playerPos.x, car.z - this.playerPos.z);
-      if (dist < bestCarDist) {
-        bestCarDist = dist;
-        bestCar = car;
+    let bestVeh: VehicleEntity | null = null;
+    let bestDist = 3.9;
+    for (const v of this.vehicles) {
+      const dist = Math.hypot(v.x - this.playerPos.x, v.z - this.playerPos.z);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestVeh = v;
       }
     }
-    if (bestCar) {
-      return { type: 'car', id: bestCar.id, label: `Enter ${bestCar.name}` };
+    if (bestVeh) {
+      return {
+        type: bestVeh.isBike ? 'bike' : 'car',
+        id: bestVeh.id,
+        label: bestVeh.isBike ? `Ride ${bestVeh.name}` : `Enter ${bestVeh.name}`,
+      };
     }
 
-    // 3. Check closest NPC
     let bestNpc: NpcEntity | null = null;
     let bestNpcDist = 3.2;
     for (const npc of this.npcs) {
@@ -1332,14 +1859,18 @@ export class Dark3DGameEngine {
 
   private enterVehicle(car: VehicleEntity): void {
     this.isSitting = false;
+    this.isCrouching = false;
+    this.isProne = false;
+    this.isFlying = false;
     this.currentVehicle = car;
     car.aiCruise = false;
-    this.playerGroup.visible = false;
-    this.audio.playCarDoor();
-    this.cameraDist = 7.6;
-    if (car.isPolice) {
-      this.increaseWanted(1);
+    if (car.aiRider) {
+      car.aiRider.visible = false;
     }
+    // Bikes keep player visible and seated!
+    this.playerGroup.visible = car.isBike;
+    this.audio.playCarDoor();
+    this.cameraDist = (car.isBike ? 5.6 : 7.6) * this.zoomLevel;
   }
 
   private exitVehicle(): void {
@@ -1349,15 +1880,72 @@ export class Dark3DGameEngine {
     this.audio.updateVehicleEngine(false, 0);
     this.audio.playCarDoor();
 
-    const sideX = car.x - Math.cos(car.yaw) * 2.1;
-    const sideZ = car.z + Math.sin(car.yaw) * 2.1;
+    const sideX = car.x - Math.cos(car.yaw) * (car.isBike ? 1.4 : 2.1);
+    const sideZ = car.z + Math.sin(car.yaw) * (car.isBike ? 1.4 : 2.1);
     const resolved = resolveCircleAABB(sideX, sideZ, 0.45, this.world.colliders, this.world.cityLimit);
     this.playerPos.set(resolved.x, groundHeightAt(resolved.x, resolved.z), resolved.z);
     this.playerVelY = 0;
     this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.set(0, this.playerYaw, 0);
     this.playerGroup.visible = true;
     this.cameraMode = 'back';
-    this.cameraDist = 6.2;
+    this.cameraDist = 6.2 * this.zoomLevel;
+  }
+
+  private collectLootCrate(loot: LootItem): void {
+    loot.cooldown = 45;
+    loot.mesh.visible = false;
+    this.audio.playPickup();
+
+    if (loot.kind === 'cash') {
+      this.addMoney(loot.amount, 'House Cash Stash');
+    } else if (loot.kind === 'armor') {
+      this.armor = Math.min(this.maxArmor, this.armor + loot.amount);
+      this.onNotify(`+${loot.amount} Blue Armor Shield!`, 'info');
+    } else if (loot.kind === 'medkit') {
+      this.health = Math.min(this.maxHealth, this.health + loot.amount);
+      this.onNotify(`+${loot.amount} Health Restored!`, 'info');
+    } else if (loot.kind === 'ammo') {
+      for (const w of WEAPON_CATALOG) {
+        if (w.clipSize > 0 && this.saveData.ownedItems.includes(w.id)) {
+          const rec = this.saveData.weaponAmmo[w.id] || { inClip: w.clipSize, reserve: 0 };
+          rec.reserve = Math.min(w.maxReserve, rec.reserve + Math.max(4, Math.round(loot.amount * 0.6)));
+          this.saveData.weaponAmmo[w.id] = rec;
+        }
+      }
+      this.onNotify('Ammo Crates Collected!', 'info');
+      this.persistSave();
+    }
+  }
+
+  private collectDroppedPickup(index: number): void {
+    const dp = this.droppedPickups[index];
+    if (!dp) return;
+    this.scene.remove(dp.mesh);
+    this.droppedPickups.splice(index, 1);
+    this.audio.playPickup();
+
+    if (dp.kind === 'weapon' && dp.weaponId) {
+      if (!this.saveData.ownedItems.includes(dp.weaponId)) {
+        this.saveData.ownedItems.push(dp.weaponId);
+      }
+      this.saveData.equippedItem = dp.weaponId;
+      this.refreshEquippedWeaponMesh();
+      this.onNotify(`Picked up ${dp.label.replace('Pick Up ', '')}`, 'info');
+      this.persistSave();
+    } else {
+      this.health = Math.min(this.maxHealth, this.health + 45);
+      this.armor = Math.min(this.maxArmor, this.armor + 45);
+      for (const w of WEAPON_CATALOG) {
+        if (w.clipSize > 0 && this.saveData.ownedItems.includes(w.id)) {
+          const rec = this.saveData.weaponAmmo[w.id] || { inClip: w.clipSize, reserve: 0 };
+          rec.reserve = Math.min(w.maxReserve, rec.reserve + w.clipSize * 2);
+          this.saveData.weaponAmmo[w.id] = rec;
+        }
+      }
+      this.onNotify('Collected Supply Airdrop (+HP, +Armor, +Ammo)', 'money');
+      this.persistSave();
+    }
   }
 
   private handleInteractAction(): void {
@@ -1375,7 +1963,18 @@ export class Dark3DGameEngine {
     if (!nearby) return;
 
     switch (nearby.type) {
-      case 'car': {
+      case 'dropped_item': {
+        const idx = this.droppedPickups.findIndex((d) => d.id === nearby.id);
+        if (idx >= 0) this.collectDroppedPickup(idx);
+        break;
+      }
+      case 'loot_crate': {
+        const loot = this.world?.lootItems.find((l) => l.id === nearby.id);
+        if (loot) this.collectLootCrate(loot);
+        break;
+      }
+      case 'car':
+      case 'bike': {
         const car = this.vehicles.find((v) => v.id === nearby.id);
         if (car) this.enterVehicle(car);
         break;
@@ -1392,11 +1991,10 @@ export class Dark3DGameEngine {
         break;
       case 'house_bed':
         this.health = this.maxHealth;
+        this.armor = this.maxArmor;
         this.stamina = 100;
-        this.wantedLevel = 0;
-        this.setTimeOfDay(this.saveData.timeOfDay + 8);
         this.audio.playPickup();
-        this.onNotify('Rested in Safe House (+100 HP · Time Advanced)', 'info');
+        this.onNotify('Rested in Safe House (+100 HP & Full Blue Armor)', 'info');
         break;
       case 'house_sofa':
       case 'bench': {
@@ -1428,28 +2026,14 @@ export class Dark3DGameEngine {
           this.health = Math.min(this.maxHealth, this.health + 45);
           this.stamina = 100;
           this.audio.playPickup();
-          this.onNotify('Enjoyed Cyber Ramen (+45 HP & Full Stamina, -$25)', 'info');
+          this.onNotify('Enjoyed Street Meal (+45 HP & Full Stamina, -$25)', 'info');
           this.persistSave();
         } else {
-          this.onNotify('Need $25 for Cyber Ramen!', 'warn');
+          this.onNotify('Need $25 for Meal!', 'warn');
         }
         break;
-      case 'police_desk':
-        if (this.wantedLevel > 0) {
-          const fine = this.wantedLevel * 150;
-          if (this.saveData.money >= fine) {
-            this.saveData.money -= fine;
-            this.wantedLevel = 0;
-            this.wantedCooldownTimer = 0;
-            this.audio.playCash();
-            this.onNotify(`Paid $${fine} Precinct Fine · Wanted Level Cleared!`, 'info');
-            this.persistSave();
-          } else {
-            this.onNotify(`Need $${fine} to clear Wanted Level!`, 'warn');
-          }
-        } else {
-          this.startMission('police_evade');
-        }
+      case 'job_hub':
+        this.startMission('bike_stunt_run');
         break;
       case 'npc': {
         const npc = this.npcs.find((n) => n.id === nearby.id);
@@ -1460,6 +2044,10 @@ export class Dark3DGameEngine {
           }
           if (npc.id === 'npc_dealer') {
             this.onOpenModal('dealership');
+            return;
+          }
+          if (npc.id === 'npc_job_coordinator') {
+            this.startMission('courier_north');
             return;
           }
           npc.waveTimer = 1.6;
@@ -1479,47 +2067,128 @@ export class Dark3DGameEngine {
     }
   }
 
-  private firePlayerAction(): void {
+  private performMeleeHit(): void {
     if (this.currentVehicle || this.actionCooldown > 0) return;
     this.isSitting = false;
-    const spec = WEAPON_CATALOG.find((w) => w.id === this.saveData.equippedItem);
-    this.actionCooldown = spec ? spec.cooldown : 0.45;
+    this.actionCooldown = 0.36;
     this.switchPlayerAnim('Action', 0.08);
+    this.audio.playMelee();
     this.onHaptic?.('light');
 
-    const color = spec ? spec.colorHex : 0x38bdf8;
-    const dmg = spec ? spec.damage : 22;
-    this.audio.playPulseShot(Boolean(spec && spec.damage > 50));
+    for (const npc of this.npcs) {
+      if (npc.respawnTimer > 0 || npc.fixedPos) continue;
+      if (Math.hypot(npc.x - this.playerPos.x, npc.z - this.playerPos.z) < 2.8) {
+        this.damageNpc(npc, 28);
+      }
+    }
+  }
 
-    // Aim along player facing (or camera yaw forward)
+  private firePlayerAction(): void {
+    if (this.currentVehicle || this.actionCooldown > 0) return;
+    if (performance.now() < this.reloadUntil) return;
+
+    const wId = this.saveData.equippedItem || 'fist';
+    const spec = WEAPON_CATALOG.find((w) => w.id === wId) || WEAPON_CATALOG[0];
+
+    if (spec.id === 'fist' || spec.clipSize === 0) {
+      this.performMeleeHit();
+      return;
+    }
+
+    const ammoRec = this.saveData.weaponAmmo[spec.id] || { inClip: spec.clipSize, reserve: spec.maxReserve };
+    if (!this.activeCheats.infiniteAmmo) {
+      if (ammoRec.inClip <= 0) {
+        if (ammoRec.reserve > 0) {
+          this.reloadWeapon();
+        } else {
+          this.onNotify(`${spec.shortName} out of ammo!`, 'warn');
+        }
+        return;
+      }
+      ammoRec.inClip -= 1;
+      this.saveData.weaponAmmo[spec.id] = ammoRec;
+    }
+
+    this.isSitting = false;
+    this.actionCooldown = spec.cooldown;
+    this.switchPlayerAnim('Action', 0.06);
+    this.audio.playGunShot(spec.id);
+    this.onHaptic?.(spec.id === 'rpg' || spec.id === 'shotgun' ? 'heavy' : 'light');
+    this.camShake = Math.max(this.camShake, spec.id === 'rpg' ? 0.24 : spec.id === 'shotgun' ? 0.12 : 0.04);
+
+    if (this.input.aimActive) {
+      this.playerYaw = this.cameraYaw + Math.PI;
+    }
+
     const aimYaw = this.playerYaw;
-    const vx = Math.sin(aimYaw) * 34;
-    const vz = Math.cos(aimYaw) * 34;
-    const bx = this.playerPos.x + Math.sin(aimYaw) * 0.8;
-    const bz = this.playerPos.z + Math.cos(aimYaw) * 0.8;
+    const pellets = Math.max(1, spec.pellets);
+    const speed = spec.boltSpeed || 44;
 
-    const boltMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 8, 8),
-      new THREE.MeshBasicMaterial({ color }),
+    for (let i = 0; i < pellets; i++) {
+      const spreadOffset = (Math.random() - 0.5) * spec.spread;
+      const yaw = aimYaw + spreadOffset;
+      const vx = Math.sin(yaw) * speed;
+      const vz = Math.cos(yaw) * speed;
+      const bx = this.playerPos.x + Math.sin(yaw) * 0.95;
+      const bz = this.playerPos.z + Math.cos(yaw) * 0.95;
+      const by = this.playerPos.y + (this.isProne ? 0.35 : this.isCrouching ? 0.88 : 1.3);
+
+      const boltMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(spec.id === 'rpg' ? 0.22 : 0.13, 8, 8),
+        new THREE.MeshBasicMaterial({ color: spec.colorHex }),
+      );
+      boltMesh.position.set(bx, by, bz);
+      this.scene.add(boltMesh);
+
+      this.bolts.push({
+        mesh: boltMesh,
+        x: bx,
+        y: by,
+        z: bz,
+        vx,
+        vy: 0,
+        vz,
+        ttl: spec.range / speed,
+        damage: spec.damage,
+        splashRadius: spec.splashRadius,
+        fromPlayer: true,
+      });
+    }
+  }
+
+  private triggerExplosion(x: number, y: number, z: number, radius: number, damage: number): void {
+    this.audio.playExplosion();
+    this.camShake = Math.max(this.camShake, 0.45);
+    this.onHaptic?.('heavy');
+
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 14, 12),
+      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.85 }),
     );
-    boltMesh.position.set(bx, this.playerPos.y + 1.25, bz);
-    this.scene.add(boltMesh);
+    sphere.position.set(x, y, z);
+    this.scene.add(sphere);
+    this.blastSpheres.push({ mesh: sphere, life: 0.45, maxLife: 0.45, maxScale: radius });
 
-    this.bolts.push({
-      mesh: boltMesh,
-      x: bx,
-      y: this.playerPos.y + 1.25,
-      z: bz,
-      vx,
-      vz,
-      ttl: spec ? spec.range / 34 : 0.35,
-      damage: dmg,
-      fromPlayer: true,
-    });
+    for (const npc of this.npcs) {
+      if (npc.respawnTimer > 0 || npc.fixedPos) continue;
+      if (Math.hypot(npc.x - x, npc.z - z) <= radius) {
+        this.damageNpc(npc, damage);
+      }
+    }
   }
 
   private tick = (): void => {
     if (this.disposed) return;
+
+    const nowMs = performance.now();
+    if (this.settings.fpsCap > 0) {
+      const minFrameMs = 1000 / this.settings.fpsCap - 1.5;
+      if (nowMs - this.lastRenderTickMs < minFrameMs) {
+        this.frameId = requestAnimationFrame(this.tick);
+        return;
+      }
+    }
+    this.lastRenderTickMs = nowMs;
 
     const rawDt = this.clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
@@ -1532,13 +2201,12 @@ export class Dark3DGameEngine {
 
     this.renderer.render(this.scene, this.camera);
 
-    const now = performance.now();
-    if (now - this.lastHudEmit > 50) {
-      this.lastHudEmit = now;
+    if (nowMs - this.lastHudEmit > 50) {
+      this.lastHudEmit = nowMs;
       this.emitHud();
     }
-    if (this.phase === 'playing' && now - this.lastSaveTime > 4000) {
-      this.lastSaveTime = now;
+    if (this.phase === 'playing' && nowMs - this.lastSaveTime > 4000) {
+      this.lastSaveTime = nowMs;
       this.persistSave();
     }
 
@@ -1580,7 +2248,7 @@ export class Dark3DGameEngine {
     );
     this.camera.lookAt(0, 4.5, 0);
 
-    this.world?.updateEnvironment(this.saveData.timeOfDay, this.settings.weather, 0, 0, dt);
+    this.world?.updateEnvironment(this.settings.weather, 0, 0, dt);
     this.updateNpcs(dt, false);
     this.updateAiVehicles(dt);
     this.updatePickups(dt);
@@ -1590,22 +2258,19 @@ export class Dark3DGameEngine {
   private updateSimulation(dt: number): void {
     if (!this.world) return;
 
-    // Day/Night cycle progression (1 game hour per ~24 real seconds at 1x)
-    if (this.settings.dayCycleSpeed > 0) {
-      this.saveData.timeOfDay = (this.saveData.timeOfDay + dt * 0.042 * this.settings.dayCycleSpeed) % 24;
-    }
-
-    // Right-side Camera Joystick continuous look
     if (Math.abs(this.input.camStickX) > 0.05 || Math.abs(this.input.camStickY) > 0.05) {
       const stickSens = 2.4 * this.settings.cameraSensitivity;
       this.cameraYaw -= this.input.camStickX * stickSens * dt;
       this.cameraPitch = Math.max(0.08, Math.min(1.05, this.cameraPitch + this.input.camStickY * stickSens * dt));
     }
 
-    // Edge actions
     if (this.input.interactPressed) {
       this.input.interactPressed = false;
       this.handleInteractAction();
+    }
+    if (this.input.meleePressed) {
+      this.input.meleePressed = false;
+      this.performMeleeHit();
     }
     if (this.input.actionPressed) {
       this.input.actionPressed = false;
@@ -1617,6 +2282,7 @@ export class Dark3DGameEngine {
     }
 
     this.actionCooldown = Math.max(0, this.actionCooldown - dt);
+    this.emoteTimer = Math.max(0, this.emoteTimer - dt);
 
     if (this.currentVehicle) {
       this.updateDrivenVehicle(this.currentVehicle, dt);
@@ -1629,24 +2295,24 @@ export class Dark3DGameEngine {
     this.updateAiVehicles(dt);
     this.updateNpcs(dt, true);
     this.updateBolts(dt);
+    this.updateBlastSpheres(dt);
     this.updateSmokePuffs(dt);
     this.updatePickups(dt);
-    this.updateWantedAndSiren(dt);
     this.updateActiveMission(dt);
     this.updateCamera(dt);
 
     const focus = this.currentVehicle ? this.currentVehicle.group.position : this.playerPos;
-    this.world.updateEnvironment(this.saveData.timeOfDay, this.settings.weather, focus.x, focus.z, dt);
+    this.world.updateEnvironment(this.settings.weather, focus.x, focus.z, dt);
 
-    this.world.sunLight.position.set(focus.x + 95, 55, focus.z - 105);
+    this.world.sunLight.position.set(focus.x + 85, 110, focus.z - 75);
     this.world.sunLight.target.position.set(focus.x, 0, focus.z);
     this.world.sunLight.target.updateMatrixWorld();
 
     if (this.dialogue && performance.now() > this.dialogue.until) {
       this.dialogue = null;
     }
-    if (this.health < this.maxHealth && this.wantedLevel === 0) {
-      this.health = Math.min(this.maxHealth, this.health + dt * 0.6);
+    if (this.health < this.maxHealth) {
+      this.health = Math.min(this.maxHealth, this.health + dt * 0.45);
     }
   }
 
@@ -1663,7 +2329,9 @@ export class Dark3DGameEngine {
   private updatePlayerOnFoot(dt: number): void {
     if (!this.world) return;
 
-    const mag = Math.hypot(this.input.moveX, this.input.moveY);
+    const sensMoveX = Math.max(-1, Math.min(1, this.input.moveX * this.settings.joystickSensitivity));
+    const sensMoveY = Math.max(-1, Math.min(1, this.input.moveY * this.settings.joystickSensitivity));
+    const mag = Math.hypot(sensMoveX, sensMoveY);
     const activeMove = mag > 0.08;
 
     if (this.isSitting) {
@@ -1679,11 +2347,22 @@ export class Dark3DGameEngine {
       }
     }
 
-    const wantsSprint = this.input.sprint && activeMove && this.stamina > 2;
-    if (wantsSprint) this.stamina = Math.max(0, this.stamina - dt * 22);
-    else this.stamina = Math.min(100, this.stamina + dt * 16);
+    const wantsSprint =
+      !this.isCrouching && !this.isProne && this.input.sprint && activeMove && this.stamina > 2;
+    if (wantsSprint) this.stamina = Math.max(0, this.stamina - dt * 20);
+    else this.stamina = Math.min(100, this.stamina + dt * 18);
 
-    const moveSpeed = wantsSprint ? 11.4 : 6.2;
+    const speedCheat = this.activeCheats.superSpeed ? 1.85 : 1.0;
+    const baseSpeed = this.isFlying
+      ? 18
+      : this.isProne
+        ? 1.9
+        : this.isCrouching
+          ? 3.4
+          : wantsSprint
+            ? 11.4
+            : 6.2;
+    const moveSpeed = baseSpeed * speedCheat;
 
     const sinYaw = Math.sin(this.cameraYaw);
     const cosYaw = Math.cos(this.cameraYaw);
@@ -1692,8 +2371,8 @@ export class Dark3DGameEngine {
     const rightX = cosYaw;
     const rightZ = -sinYaw;
 
-    const dirX = fwdX * this.input.moveY + rightX * this.input.moveX;
-    const dirZ = fwdZ * this.input.moveY + rightZ * this.input.moveX;
+    const dirX = fwdX * sensMoveY + rightX * sensMoveX;
+    const dirZ = fwdZ * sensMoveY + rightZ * sensMoveX;
     const dirLen = Math.hypot(dirX, dirZ);
 
     let speedNorm = 0;
@@ -1705,58 +2384,93 @@ export class Dark3DGameEngine {
 
       const nextX = this.playerPos.x + nx * effSpeed * dt;
       const nextZ = this.playerPos.z + nz * effSpeed * dt;
-      const resolved = resolveCircleAABB(nextX, nextZ, 0.42, this.world.colliders, this.world.cityLimit);
-      this.playerPos.x = resolved.x;
-      this.playerPos.z = resolved.z;
+      if (this.isFlying && this.playerPos.y > 4) {
+        this.playerPos.x = Math.max(-this.world.cityLimit, Math.min(this.world.cityLimit, nextX));
+        this.playerPos.z = Math.max(-this.world.cityLimit, Math.min(this.world.cityLimit, nextZ));
+      } else {
+        const resolved = resolveCircleAABB(nextX, nextZ, 0.42, this.world.colliders, this.world.cityLimit);
+        this.playerPos.x = resolved.x;
+        this.playerPos.z = resolved.z;
+      }
 
-      const targetYaw = Math.atan2(nx, nz);
-      let diff = targetYaw - this.playerYaw;
+      if (!this.input.aimActive) {
+        const targetYaw = Math.atan2(nx, nz);
+        let diff = targetYaw - this.playerYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.playerYaw += diff * (1 - Math.exp(-14 * dt));
+      }
+
+      if (this.onGround && !this.isFlying) this.audio.playFootstep(wantsSprint);
+    }
+
+    if (this.input.aimActive) {
+      const aimTargetYaw = this.cameraYaw + Math.PI;
+      let diff = aimTargetYaw - this.playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.playerYaw += diff * (1 - Math.exp(-14 * dt));
-
-      if (this.onGround) this.audio.playFootstep(wantsSprint);
+      this.playerYaw += diff * (1 - Math.exp(-16 * dt));
     }
 
-    if (this.onGround) this.coyoteTimer = 0.12;
-    else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
-
-    if (this.input.jumpPressed) {
+    if (this.isFlying) {
       this.input.jumpPressed = false;
-      if (this.coyoteTimer > 0) {
-        this.playerVelY = 8.4;
-        this.onGround = false;
-        this.coyoteTimer = 0;
-        this.audio.playJump();
-        this.onHaptic?.('light');
-      }
-    }
-
-    this.playerVelY -= 22.0 * dt;
-    this.playerPos.y += this.playerVelY * dt;
-
-    const floorY = groundHeightAt(this.playerPos.x, this.playerPos.z);
-    if (this.playerPos.y <= floorY) {
-      if (!this.onGround && this.playerVelY < -6) {
-        this.audio.playLand();
-        this.landAnimTimer = 0.24;
-        this.onHaptic?.('medium');
-      }
-      this.playerPos.y = floorY;
+      const vertSpeed = (this.input.flyUp ? 11 : 0) - (this.input.flyDown ? 11 : 0);
+      this.playerPos.y = Math.max(groundHeightAt(this.playerPos.x, this.playerPos.z) + 0.4, Math.min(72, this.playerPos.y + vertSpeed * dt));
       this.playerVelY = 0;
-      this.onGround = true;
-    } else {
       this.onGround = false;
+    } else {
+      if (this.onGround) this.coyoteTimer = 0.12;
+      else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+
+      if (this.input.jumpPressed) {
+        this.input.jumpPressed = false;
+        this.isCrouching = false;
+        this.isProne = false;
+        if (this.coyoteTimer > 0) {
+          const jumpMult = this.activeCheats.superJump ? 1.85 : 1.0;
+          this.playerVelY = 8.4 * jumpMult;
+          this.onGround = false;
+          this.coyoteTimer = 0;
+          this.audio.playJump();
+          this.onHaptic?.('light');
+        }
+      }
+
+      const gravity = this.activeCheats.moonGravity ? 8.5 : 22.0;
+      this.playerVelY -= gravity * dt;
+      this.playerPos.y += this.playerVelY * dt;
+
+      const floorY = groundHeightAt(this.playerPos.x, this.playerPos.z);
+      if (this.playerPos.y <= floorY) {
+        if (!this.onGround && this.playerVelY < -6) {
+          this.audio.playLand();
+          this.landAnimTimer = 0.24;
+          this.onHaptic?.('medium');
+        }
+        this.playerPos.y = floorY;
+        this.playerVelY = 0;
+        this.onGround = true;
+      } else {
+        this.onGround = false;
+      }
     }
 
     this.landAnimTimer = Math.max(0, this.landAnimTimer - dt);
     this.playerGroup.position.copy(this.playerPos);
-    this.playerGroup.rotation.y = this.playerYaw;
+    this.playerGroup.rotation.set(0, this.playerYaw, 0);
 
-    if (this.actionCooldown > 0.12) {
+    if (performance.now() < this.reloadUntil) {
+      this.switchPlayerAnim('Reload', 0.08);
+    } else if (this.emoteTimer > 0) {
+      this.switchPlayerAnim('Wave', 0.1);
+    } else if (this.actionCooldown > 0.1) {
       this.switchPlayerAnim('Action', 0.06);
-    } else if (!this.onGround) {
+    } else if (this.isFlying || !this.onGround) {
       this.switchPlayerAnim('Jump', 0.1);
+    } else if (this.isProne) {
+      this.switchPlayerAnim('Prone', 0.14);
+    } else if (this.isCrouching) {
+      this.switchPlayerAnim('Crouch', 0.14);
     } else if (this.landAnimTimer > 0 && speedNorm < 1.2) {
       this.switchPlayerAnim('Land', 0.08);
     } else if (speedNorm > 7.5) {
@@ -1787,6 +2501,23 @@ export class Dark3DGameEngine {
     }
   }
 
+  private updateBlastSpheres(dt: number): void {
+    for (let i = this.blastSpheres.length - 1; i >= 0; i--) {
+      const b = this.blastSpheres[i];
+      b.life -= dt;
+      const t = 1 - Math.max(0, b.life / b.maxLife);
+      b.mesh.scale.setScalar(0.6 + t * b.maxScale);
+      const mat = b.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.max(0, (1 - t) * 0.85);
+      if (b.life <= 0) {
+        this.scene.remove(b.mesh);
+        b.mesh.geometry.dispose();
+        mat.dispose();
+        this.blastSpheres.splice(i, 1);
+      }
+    }
+  }
+
   private updateDrivenVehicle(car: VehicleEntity, dt: number): void {
     if (!this.world) return;
 
@@ -1796,30 +2527,31 @@ export class Dark3DGameEngine {
     const rawSteer = this.input.steerButton !== 0 ? this.input.steerButton : this.input.moveX;
     const steerInput = -Math.max(-1, Math.min(1, rawSteer));
 
-    // Nitro boost
-    const nitroActive = this.input.nitro && car.nitro > 4 && (throttle > 0 || Math.abs(car.speed) > 2);
-    if (nitroActive) {
-      car.nitro = Math.max(0, car.nitro - dt * 28);
-    } else {
-      car.nitro = Math.min(100, car.nitro + dt * 5.5);
+    const nitroActive =
+      (this.input.nitro || this.activeCheats.infiniteNitro) &&
+      (this.activeCheats.infiniteNitro || car.nitro > 4) &&
+      (throttle > 0 || Math.abs(car.speed) > 2);
+    if (nitroActive && !this.activeCheats.infiniteNitro) {
+      car.nitro = Math.max(0, car.nitro - dt * 26);
+    } else if (!nitroActive) {
+      car.nitro = Math.min(100, car.nitro + dt * 6);
     }
 
-    // Fuel consumption & Safe House auto-refuel
     const distGarage = Math.hypot(car.x - -84, car.z - 96);
     if (distGarage < 6.5) {
       car.fuel = Math.min(100, car.fuel + dt * 25);
       car.engineHealth = Math.min(100, car.engineHealth + dt * 15);
     } else if (Math.abs(car.speed) > 1.0) {
-      car.fuel = Math.max(0, car.fuel - dt * (0.28 + Math.abs(car.speed) * 0.015));
+      car.fuel = Math.max(0, car.fuel - dt * (0.24 + Math.abs(car.speed) * 0.014));
     }
 
     const damagePenalty = car.engineHealth < 30 ? 0.68 : car.engineHealth < 60 ? 0.88 : 1.0;
-    const outOfFuelMult = car.fuel <= 0.5 ? 0.32 : 1.0;
+    const outOfFuelMult = car.fuel <= 0.5 ? 0.35 : 1.0;
     const effMaxSpeed = car.maxSpeed * damagePenalty * outOfFuelMult * (nitroActive ? 1.32 : 1.0);
     const effAccel = car.accel * damagePenalty * outOfFuelMult * (nitroActive ? 1.45 : 1.0);
 
     if (this.input.handbrake) {
-      car.speed *= Math.exp(-5.8 * dt);
+      car.speed *= Math.exp(-6.2 * dt);
       if (Math.abs(car.speed) < 0.15) car.speed = 0;
     } else if (brakeInput > 0) {
       car.speed = Math.max(0, car.speed - 34 * brakeInput * dt);
@@ -1834,12 +2566,12 @@ export class Dark3DGameEngine {
       if (Math.abs(car.speed) < 0.05) car.speed = 0;
     }
 
-    const targetSteer = steerInput * (this.input.handbrake ? 0.64 : 0.52);
-    car.steerAngle = THREE.MathUtils.damp(car.steerAngle, targetSteer, 10, dt);
+    const targetSteer = steerInput * (car.isBike ? 0.58 : this.input.handbrake ? 0.64 : 0.52);
+    car.steerAngle = THREE.MathUtils.damp(car.steerAngle, targetSteer, car.isBike ? 13 : 10, dt);
 
     if (Math.abs(car.speed) > 0.25) {
-      const driftMult = this.input.handbrake ? 1.32 : 0.82;
-      const turnRate = (car.speed / 3.4) * Math.tan(car.steerAngle) * driftMult;
+      const turnMult = car.isBike ? 1.15 : this.input.handbrake ? 1.32 : 0.82;
+      const turnRate = (car.speed / (car.isBike ? 2.8 : 3.4)) * Math.tan(car.steerAngle) * turnMult;
       car.yaw += turnRate * dt;
     }
 
@@ -1848,14 +2580,20 @@ export class Dark3DGameEngine {
     const nextX = car.x + fwdX * car.speed * dt;
     const nextZ = car.z + fwdZ * car.speed * dt;
 
-    const resolved = resolveCircleAABB(nextX, nextZ, 1.55, this.world.colliders, this.world.cityLimit);
-    if (resolved.hit && Math.abs(car.speed) > 4.5) {
+    const resolved = resolveCircleAABB(
+      nextX,
+      nextZ,
+      car.isBike ? 0.85 : 1.55,
+      this.world.colliders,
+      this.world.cityLimit,
+    );
+    if (resolved.hit && Math.abs(car.speed) > 5.0) {
       const impactMag = Math.min(1, Math.abs(car.speed) / 22);
       this.audio.playImpact(impactMag);
       this.onHaptic?.('heavy');
-      this.camShake = Math.max(this.camShake, 0.28 * impactMag);
-      this.health = Math.max(5, this.health - impactMag * 8);
-      car.engineHealth = Math.max(10, car.engineHealth - impactMag * 18);
+      this.camShake = Math.max(this.camShake, 0.26 * impactMag);
+      this.applyDamageToPlayer(impactMag * 10);
+      car.engineHealth = Math.max(10, car.engineHealth - impactMag * 16);
       car.speed *= -0.25;
     } else if (resolved.hit) {
       car.speed *= 0.2;
@@ -1867,45 +2605,55 @@ export class Dark3DGameEngine {
     car.group.position.set(car.x, car.y, car.z);
     car.group.rotation.y = car.yaw;
 
-    this.playerPos.set(car.x, car.y + 0.5, car.z);
-    this.playerYaw = car.yaw;
+    // Position visible player seated on bike saddle!
+    if (car.isBike) {
+      this.playerGroup.visible = true;
+      this.playerPos.set(car.x - fwdX * 0.2, car.y + 0.16, car.z - fwdZ * 0.2);
+      this.playerYaw = car.yaw;
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.set(0, car.yaw, -car.steerAngle * (car.speed / Math.max(1, car.maxSpeed)) * 0.45);
+      this.switchPlayerAnim('Sit', 0.1);
+      this.playerMixer?.update(dt);
+    } else {
+      this.playerPos.set(car.x, car.y + 0.5, car.z);
+      this.playerYaw = car.yaw;
+    }
 
-    // Visual Engine Smoke when damaged
     if (car.engineHealth < 65) {
       this.smokeSpawnTimer -= dt;
-      if (this.smokeSpawnTimer <= 0 && this.smokePuffs.length < 24) {
+      if (this.smokeSpawnTimer <= 0 && this.smokePuffs.length < 20) {
         this.smokeSpawnTimer = car.engineHealth < 35 ? 0.08 : 0.18;
         const puffColor = car.engineHealth < 35 ? 0x1f2937 : 0x64748b;
         const puffMesh = new THREE.Mesh(
           new THREE.SphereGeometry(0.24, 6, 6),
           new THREE.MeshBasicMaterial({ color: puffColor, transparent: true, opacity: 0.5 }),
         );
-        puffMesh.position.set(car.x + fwdX * 1.45, car.y + 1.0, car.z + fwdZ * 1.45);
+        puffMesh.position.set(car.x + fwdX * (car.isBike ? 0.6 : 1.45), car.y + 0.9, car.z + fwdZ * (car.isBike ? 0.6 : 1.45));
         this.scene.add(puffMesh);
         this.smokePuffs.push({ mesh: puffMesh, life: 0.9, vy: 1.8 });
       }
     }
 
-    // Check hitting NPCs while speeding
-    if (Math.abs(car.speed) > 7) {
+    if (Math.abs(car.speed) > 8) {
       for (const npc of this.npcs) {
         if (npc.respawnTimer > 0 || npc.fixedPos) continue;
-        if (Math.hypot(npc.x - car.x, npc.z - car.z) < 1.9) {
+        if (Math.hypot(npc.x - car.x, npc.z - car.z) < 1.8) {
           this.damageNpc(npc, 45);
         }
       }
     }
 
-    const wheelSpin = (car.speed * dt) / 0.38;
+    const wheelSpin = (car.speed * dt) / (car.isBike ? 0.34 : 0.38);
     for (const w of car.wheels) w.rotation.x += wheelSpin;
     if (car.steerFL) car.steerFL.rotation.y = car.steerAngle;
     if (car.steerFR) car.steerFR.rotation.y = car.steerAngle;
     if (car.chassis) {
       const drivePitch = Math.max(throttle, nitroActive ? 1 : 0) - Math.max(brakeInput, reverseInput);
-      const targetPitch = drivePitch * -0.032;
-      const targetRoll = car.steerAngle * (car.speed / Math.max(1, car.maxSpeed)) * 0.095;
+      const targetPitch = drivePitch * (car.isBike ? -0.06 : -0.032);
+      const leanMult = car.isBike ? -0.48 : 0.095;
+      const targetRoll = car.steerAngle * (car.speed / Math.max(1, car.maxSpeed)) * leanMult;
       car.chassis.rotation.x = THREE.MathUtils.damp(car.chassis.rotation.x, targetPitch, 8, dt);
-      car.chassis.rotation.z = THREE.MathUtils.damp(car.chassis.rotation.z, targetRoll, 8, dt);
+      car.chassis.rotation.z = THREE.MathUtils.damp(car.chassis.rotation.z, targetRoll, 9, dt);
     }
 
     const brakingNow = brakeInput > 0 || reverseInput > 0 || this.input.handbrake;
@@ -1914,7 +2662,6 @@ export class Dark3DGameEngine {
       m.emissiveIntensity = brakingNow ? 4.4 : 1.4;
     }
 
-    // Live RPM curve calculation
     const speedRatio = Math.min(1.25, Math.abs(car.speed) / Math.max(1, car.maxSpeed));
     const targetRpm =
       Math.abs(car.speed) < 0.25 && throttle <= 0 && reverseInput <= 0
@@ -1927,71 +2674,38 @@ export class Dark3DGameEngine {
     while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
     while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
     if (Math.abs(car.speed) > 2.5 && this.cameraMode === 'back') {
-      this.cameraYaw += yawDiff * (1 - Math.exp(-2.2 * dt));
+      this.cameraYaw += yawDiff * (1 - Math.exp(-2.4 * dt));
     }
 
-    this.audio.updateVehicleEngine(true, speedRatio);
+    this.audio.updateVehicleEngine(true, speedRatio, car.isBike);
+  }
+
+  private applyDamageToPlayer(amount: number): void {
+    if (this.armor > 0) {
+      const absorbed = Math.min(this.armor, amount * 0.72);
+      this.armor -= absorbed;
+      amount -= absorbed;
+    }
+    this.health = Math.max(5, this.health - amount);
   }
 
   private updateAiVehicles(dt: number): void {
     if (!this.world) return;
-    const nowSec = performance.now() * 0.001;
-
     for (const car of this.vehicles) {
-      // Police Lightbar Flash
-      if (car.isPolice && car.lightbarRed && car.lightbarBlue) {
-        const activeFlash = this.wantedLevel > 0 || car.aiCruise;
-        const flash = Math.sin(nowSec * 12) > 0;
-        (car.lightbarRed.material as THREE.MeshStandardMaterial).emissiveIntensity =
-          activeFlash && flash ? 4.5 : 0.4;
-        (car.lightbarBlue.material as THREE.MeshStandardMaterial).emissiveIntensity =
-          activeFlash && !flash ? 4.5 : 0.4;
-      }
+      if (car === this.currentVehicle || !car.aiCruise) continue;
 
-      if (car === this.currentVehicle) continue;
-
-      // Police Cruiser Pursuit AI when Wanted > 0!
-      if (car.isPolice && this.wantedLevel > 0 && this.phase === 'playing') {
-        const dx = this.playerPos.x - car.x;
-        const dz = this.playerPos.z - car.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 6.5) {
-          const targetYaw = Math.atan2(dx, dz);
-          let diff = targetYaw - car.yaw;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          car.yaw += Math.max(-1.8 * dt, Math.min(1.8 * dt, diff));
-          car.speed = Math.min(18 + this.wantedLevel * 2, car.speed + 12 * dt);
-
-          const res = resolveCircleAABB(
-            car.x + Math.sin(car.yaw) * car.speed * dt,
-            car.z + Math.cos(car.yaw) * car.speed * dt,
-            1.6,
-            this.world.colliders,
-            this.world.cityLimit - 4,
-          );
-          if (res.hit) {
-            car.yaw += Math.PI * 0.4;
-            car.speed *= 0.4;
-          } else {
-            car.x = res.x;
-            car.z = res.z;
-          }
-          car.y = groundHeightAt(car.x, car.z);
-          car.group.position.set(car.x, car.y, car.z);
-          car.group.rotation.y = car.yaw;
-          for (const w of car.wheels) w.rotation.x += (car.speed * dt) / 0.38;
-        }
-        continue;
-      }
-
-      if (!car.aiCruise) continue;
       car.aiTurnCooldown = Math.max(0, car.aiTurnCooldown - dt);
-      car.speed = 8.5;
+      car.speed = car.isBike ? 11.2 : 8.8;
 
       const nx = car.x + Math.sin(car.yaw) * car.speed * dt;
       const nz = car.z + Math.cos(car.yaw) * car.speed * dt;
-      const resolved = resolveCircleAABB(nx, nz, 1.6, this.world.colliders, this.world.cityLimit - 6);
+      const resolved = resolveCircleAABB(
+        nx,
+        nz,
+        car.isBike ? 0.9 : 1.6,
+        this.world.colliders,
+        this.world.cityLimit - 6,
+      );
       if (resolved.hit && car.aiTurnCooldown <= 0) {
         car.yaw += Math.PI / 2;
         car.aiTurnCooldown = 1.2;
@@ -2021,12 +2735,11 @@ export class Dark3DGameEngine {
     if (npc.respawnTimer > 0 || npc.fixedPos) return;
     npc.hp -= dmg;
     this.audio.playImpact(0.7);
-    this.increaseWanted(npc.role === 'police' ? 2 : 1);
 
     if (npc.hp <= 0) {
       npc.respawnTimer = 12;
       npc.group.visible = false;
-      this.addMoney(npc.role === 'police' ? 120 : 60, 'Tactical Neutralization');
+      this.addMoney(75, 'Street Reward');
     }
   }
 
@@ -2049,56 +2762,6 @@ export class Dark3DGameEngine {
 
       if (npc.fixedPos) {
         this.switchNpcAnim(npc, 'Idle', 0.2);
-        continue;
-      }
-
-      // Police Officer pursuit & stun bolt
-      if (npc.role === 'police' && this.wantedLevel > 0 && this.phase === 'playing') {
-        const dx = this.playerPos.x - npc.x;
-        const dz = this.playerPos.z - npc.z;
-        const dist = Math.hypot(dx, dz);
-        npc.yaw = Math.atan2(dx, dz);
-        npc.group.rotation.y = npc.yaw;
-        npc.shootCooldown = Math.max(0, npc.shootCooldown - dt);
-
-        if (dist < 22 && dist > 6) {
-          this.switchNpcAnim(npc, 'Run', 0.15);
-          const nx = dx / dist;
-          const nz = dz / dist;
-          const res = resolveCircleAABB(
-            npc.x + nx * 4.4 * dt,
-            npc.z + nz * 4.4 * dt,
-            0.4,
-            this.world.colliders,
-            this.world.cityLimit - 4,
-          );
-          npc.x = res.x;
-          npc.z = res.z;
-          npc.group.position.set(npc.x, groundHeightAt(npc.x, npc.z), npc.z);
-        } else {
-          this.switchNpcAnim(npc, 'Action', 0.15);
-        }
-
-        if (dist < 20 && npc.shootCooldown <= 0) {
-          npc.shootCooldown = 1.6;
-          const bolt = new THREE.Mesh(
-            new THREE.SphereGeometry(0.15, 6, 6),
-            new THREE.MeshBasicMaterial({ color: 0xf43f5e }),
-          );
-          bolt.position.set(npc.x, 1.3, npc.z);
-          this.scene.add(bolt);
-          this.bolts.push({
-            mesh: bolt,
-            x: npc.x,
-            y: 1.3,
-            z: npc.z,
-            vx: (dx / Math.max(1, dist)) * 22,
-            vz: (dz / Math.max(1, dist)) * 22,
-            ttl: 1.1,
-            damage: 6,
-            fromPlayer: false,
-          });
-        }
         continue;
       }
 
@@ -2132,7 +2795,7 @@ export class Dark3DGameEngine {
       let blocked = false;
       if (avoidPlayerAndCars) {
         for (const car of this.vehicles) {
-          if (Math.hypot(car.x - npc.x, car.z - npc.z) < 3.6 && Math.abs(car.speed) > 1.5) {
+          if (Math.hypot(car.x - npc.x, car.z - npc.z) < 3.4 && Math.abs(car.speed) > 1.5) {
             blocked = true;
             break;
           }
@@ -2176,6 +2839,7 @@ export class Dark3DGameEngine {
       const b = this.bolts[i];
       b.ttl -= dt;
       b.x += b.vx * dt;
+      b.y += b.vy * dt;
       b.z += b.vz * dt;
       b.mesh.position.set(b.x, b.y, b.z);
 
@@ -2184,26 +2848,19 @@ export class Dark3DGameEngine {
         for (const npc of this.npcs) {
           if (npc.respawnTimer > 0 || npc.fixedPos) continue;
           if (Math.hypot(npc.x - b.x, npc.z - b.z) < 0.85) {
-            this.damageNpc(npc, b.damage);
+            if (b.splashRadius > 0) {
+              this.triggerExplosion(b.x, b.y, b.z, b.splashRadius, b.damage);
+            } else {
+              this.damageNpc(npc, b.damage);
+            }
             hit = true;
             break;
           }
         }
-      } else if (!hit && !b.fromPlayer) {
-        if (Math.hypot(this.playerPos.x - b.x, this.playerPos.z - b.z) < 0.9) {
-          this.health = Math.max(0, this.health - b.damage);
-          this.camShake = 0.16;
-          this.audio.playImpact(0.6);
-          if (this.health <= 0) {
-            this.onNotify('Stunned! Respawning at Med Center (-$100)', 'warn');
-            this.saveData.money = Math.max(0, this.saveData.money - 100);
-            this.wantedLevel = 0;
-            this.health = 100;
-            this.playerPos.set(-48, 0.11, -38);
-            if (this.currentVehicle) this.exitVehicle();
-          }
-          hit = true;
-        }
+      }
+
+      if (hit && b.ttl <= 0 && b.splashRadius > 0) {
+        this.triggerExplosion(b.x, Math.max(0.6, b.y), b.z, b.splashRadius, b.damage);
       }
 
       if (hit) {
@@ -2218,6 +2875,7 @@ export class Dark3DGameEngine {
   private updatePickups(dt: number): void {
     if (!this.world) return;
     const t = performance.now() * 0.002;
+
     for (const p of this.world.pickups) {
       if (p.cooldown > 0) {
         p.cooldown -= dt;
@@ -2250,41 +2908,31 @@ export class Dark3DGameEngine {
         }
       }
     }
-  }
 
-  private updateWantedAndSiren(dt: number): void {
-    if (this.wantedLevel <= 0) {
-      this.audio.updatePoliceSiren(false, 0);
-      return;
-    }
-
-    // Check if any police officer or cruiser is within 46m
-    let policeNear = false;
-    for (const car of this.vehicles) {
-      if (car.isPolice && Math.hypot(car.x - this.playerPos.x, car.z - this.playerPos.z) < 46) {
-        policeNear = true;
-        break;
+    // House & Park Loot Crates
+    for (const loot of this.world.lootItems) {
+      if (loot.cooldown > 0) {
+        loot.cooldown -= dt;
+        loot.mesh.visible = loot.cooldown <= 0;
+        continue;
       }
-    }
-    if (!policeNear) {
-      for (const npc of this.npcs) {
-        if (npc.role === 'police' && npc.respawnTimer <= 0 && Math.hypot(npc.x - this.playerPos.x, npc.z - this.playerPos.z) < 35) {
-          policeNear = true;
-          break;
+      loot.mesh.rotation.y = t * 1.25;
+      if (this.phase === 'playing') {
+        if (Math.hypot(this.playerPos.x - loot.x, this.playerPos.z - loot.z) < 1.55) {
+          this.collectLootCrate(loot);
         }
       }
     }
 
-    this.audio.updatePoliceSiren(policeNear, performance.now() * 0.001);
-
-    if (!policeNear) {
-      this.wantedCooldownTimer -= dt;
-      if (this.wantedCooldownTimer <= 0) {
-        this.wantedLevel = 0;
-        this.onNotify('Wanted Level Cleared! Evaded Police.', 'info');
+    // Dropped Items & Supply Airdrops
+    for (let i = this.droppedPickups.length - 1; i >= 0; i--) {
+      const dp = this.droppedPickups[i];
+      dp.mesh.rotation.y = t * 1.4;
+      if (this.phase === 'playing') {
+        if (Math.hypot(this.playerPos.x - dp.x, this.playerPos.z - dp.z) < 1.45) {
+          this.collectDroppedPickup(i);
+        }
       }
-    } else {
-      this.wantedCooldownTimer = Math.min(18, this.wantedCooldownTimer + dt * 0.5);
     }
   }
 
@@ -2314,32 +2962,47 @@ export class Dark3DGameEngine {
 
     if (this.activeMission.targetX !== null && this.activeMission.targetZ !== null) {
       const dist = Math.hypot(this.playerPos.x - this.activeMission.targetX, this.playerPos.z - this.activeMission.targetZ);
-      if (this.activeMission.id === 'police_evade') {
-        if (dist < 10 && this.wantedLevel === 0) {
-          this.completeActiveMission();
-        }
-      } else if (this.activeMission.id !== 'energy_harvest' && dist < 5.5) {
+      if (this.activeMission.id !== 'energy_harvest' && dist < 5.5) {
         this.completeActiveMission();
       }
     }
   }
 
   private updateCamera(dt: number): void {
+    const smoothRate = 4 + this.settings.cameraSmoothness * 18;
+    const targetFov =
+      !this.currentVehicle && this.input.aimActive
+        ? this.saveData.equippedItem === 'sniper'
+          ? 28
+          : 44
+        : 62;
+    if (Math.abs(this.camera.fov - targetFov) > 0.2) {
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 12, dt);
+      this.camera.updateProjectionMatrix();
+    }
+
     const target = this.currentVehicle ? this.currentVehicle.group.position : this.playerPos;
-    const lookHeight = this.currentVehicle ? 1.45 : 1.42;
+    const lookHeight = this.currentVehicle
+      ? this.currentVehicle.isBike
+        ? 1.25
+        : 1.45
+      : this.isProne
+        ? 0.65
+        : this.isCrouching
+          ? 1.05
+          : 1.42;
     _camTarget.set(target.x, target.y + lookHeight, target.z);
 
-    this.currentCamLook.x = THREE.MathUtils.damp(this.currentCamLook.x, _camTarget.x, 12, dt);
-    this.currentCamLook.y = THREE.MathUtils.damp(this.currentCamLook.y, _camTarget.y, 12, dt);
-    this.currentCamLook.z = THREE.MathUtils.damp(this.currentCamLook.z, _camTarget.z, 12, dt);
+    this.currentCamLook.x = THREE.MathUtils.damp(this.currentCamLook.x, _camTarget.x, smoothRate, dt);
+    this.currentCamLook.y = THREE.MathUtils.damp(this.currentCamLook.y, _camTarget.y, smoothRate, dt);
+    this.currentCamLook.z = THREE.MathUtils.damp(this.currentCamLook.z, _camTarget.z, smoothRate, dt);
 
     if (this.currentVehicle && this.cameraMode === 'front') {
-      // Hood / Front Bumper view looking forward
       const car = this.currentVehicle;
       _camDesired.set(
-        car.x + Math.sin(car.yaw) * 1.35,
+        car.x + Math.sin(car.yaw) * (car.isBike ? 0.8 : 1.35),
         car.y + 1.52,
-        car.z + Math.cos(car.yaw) * 1.35,
+        car.z + Math.cos(car.yaw) * (car.isBike ? 0.8 : 1.35),
       );
       this.camera.position.copy(_camDesired);
       this.camera.lookAt(
@@ -2353,24 +3016,28 @@ export class Dark3DGameEngine {
     if (this.currentVehicle && this.cameraMode === 'side') {
       const car = this.currentVehicle;
       _camDesired.set(
-        car.x + Math.cos(car.yaw) * 7.2,
+        car.x + Math.cos(car.yaw) * 6.8 * this.zoomLevel,
         car.y + 2.1,
-        car.z - Math.sin(car.yaw) * 7.2,
+        car.z - Math.sin(car.yaw) * 6.8 * this.zoomLevel,
       );
-      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camDesired.x, 10, dt);
-      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _camDesired.y, 10, dt);
-      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _camDesired.z, 10, dt);
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camDesired.x, smoothRate, dt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _camDesired.y, smoothRate, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _camDesired.z, smoothRate, dt);
       this.camera.lookAt(this.currentCamLook);
       return;
     }
 
-    // Back OR Front Character view
     const yawOffset = !this.currentVehicle && this.cameraMode === 'front' ? this.playerYaw : this.cameraYaw;
-    const dist = !this.currentVehicle && this.cameraMode === 'front' ? 3.8 : this.cameraDist;
+    const baseDist =
+      !this.currentVehicle && this.input.aimActive
+        ? 3.2
+        : !this.currentVehicle && this.cameraMode === 'front'
+          ? 3.8 * this.zoomLevel
+          : this.cameraDist;
     const pitch = !this.currentVehicle && this.cameraMode === 'front' ? 0.16 : this.cameraPitch;
 
-    const horizDist = Math.cos(pitch) * dist;
-    const vertDist = Math.sin(pitch) * dist;
+    const horizDist = Math.cos(pitch) * baseDist;
+    const vertDist = Math.sin(pitch) * baseDist;
 
     _camDesired.set(
       this.currentCamLook.x + Math.sin(yawOffset) * horizDist,
@@ -2384,9 +3051,9 @@ export class Dark3DGameEngine {
       this.camShake *= Math.exp(-10 * dt);
     }
 
-    this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camDesired.x, 14, dt);
-    this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _camDesired.y, 14, dt);
-    this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _camDesired.z, 14, dt);
+    this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camDesired.x, smoothRate + 2, dt);
+    this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _camDesired.y, smoothRate + 2, dt);
+    this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _camDesired.z, smoothRate + 2, dt);
     this.camera.lookAt(this.currentCamLook);
   }
 
@@ -2394,17 +3061,20 @@ export class Dark3DGameEngine {
     const blips: MinimapBlip[] = [];
     for (const car of this.vehicles) {
       if (car !== this.currentVehicle) {
-        blips.push({ x: car.x, z: car.z, kind: car.isPolice ? 'police_car' : 'car', yaw: car.yaw });
+        blips.push({ x: car.x, z: car.z, kind: car.isBike ? 'bike' : 'car', yaw: car.yaw });
       }
     }
     for (const npc of this.npcs) {
       if (npc.respawnTimer <= 0) {
-        blips.push({ x: npc.x, z: npc.z, kind: npc.role === 'police' ? 'police_npc' : 'npc' });
+        blips.push({ x: npc.x, z: npc.z, kind: 'npc' });
       }
     }
     if (this.world) {
       for (const p of this.world.pickups) {
         if (p.cooldown <= 0) blips.push({ x: p.x, z: p.z, kind: 'pickup' });
+      }
+      for (const loot of this.world.lootItems) {
+        if (loot.cooldown <= 0) blips.push({ x: loot.x, z: loot.z, kind: 'loot' });
       }
     }
     if (this.gpsTarget) {
@@ -2453,7 +3123,7 @@ export class Dark3DGameEngine {
         gear,
         fuel: Math.round(car.fuel),
         nitro: Math.round(car.nitro),
-        nitroActive: this.input.nitro && car.nitro > 4,
+        nitroActive: (this.input.nitro || this.activeCheats.infiniteNitro) && car.nitro > 4,
         handbrakeActive: this.input.handbrake,
         reverseActive: this.input.reverse || car.speed < -0.3,
         engineHealth: Math.round(car.engineHealth),
@@ -2472,39 +3142,58 @@ export class Dark3DGameEngine {
       }
     }
 
-    const equippedSpec = WEAPON_CATALOG.find((w) => w.id === this.saveData.equippedItem);
+    const wId = this.saveData.equippedItem || 'fist';
+    const equippedIdx = Math.max(0, WEAPON_CATALOG.findIndex((w) => w.id === wId));
+    const equippedSpec = WEAPON_CATALOG[equippedIdx] || WEAPON_CATALOG[0];
+    const ammoRec = this.saveData.weaponAmmo[wId] || {
+      inClip: equippedSpec.clipSize,
+      reserve: equippedSpec.maxReserve,
+    };
 
     this.onHudUpdate({
       health: Math.round(this.health),
       maxHealth: this.maxHealth,
+      armor: Math.round(this.armor),
+      maxArmor: this.maxArmor,
       stamina: Math.round(this.stamina),
       money: this.saveData.money,
-      wantedLevel: this.wantedLevel,
-      wantedCooldown: this.wantedLevel > 0 ? Math.max(0, Math.min(1, this.wantedCooldownTimer / 18)) : 0,
       inVehicle: Boolean(this.currentVehicle),
+      inBike: Boolean(this.currentVehicle?.isBike),
       vehicleName: this.currentVehicle ? this.currentVehicle.name : '',
       speedKmh,
       telemetry: computeTelemetry(),
       district: getDistrictName(px, pz),
       insideBuilding,
       isSitting: this.isSitting,
+      isCrouching: this.isCrouching,
+      isProne: this.isProne,
+      isFlying: this.isFlying,
+      isAiming: this.input.aimActive,
       cameraMode: this.cameraMode,
-      timeOfDay: this.saveData.timeOfDay,
       weather: this.settings.weather,
-      equippedItemName: equippedSpec ? equippedSpec.name : null,
+      equippedWeaponId: equippedSpec.id,
+      equippedItemName: equippedSpec.name,
+      weaponSlotIndex: equippedIdx,
+      weaponAmmoInClip: ammoRec.inClip,
+      weaponClipSize: equippedSpec.clipSize,
+      weaponReserveAmmo: ammoRec.reserve,
+      isReloading: performance.now() < this.reloadUntil,
+      zoomLevel: this.zoomLevel,
+      buildCount: this.builtBlocks.length,
       playerX: px,
       playerZ: pz,
       playerYaw: this.playerYaw,
       cameraYaw: this.cameraYaw,
       isSprinting: this.input.sprint,
       nearby: this.currentVehicle
-        ? { type: 'car', id: this.currentVehicle.id, label: 'Exit Vehicle' }
+        ? { type: this.currentVehicle.isBike ? 'bike' : 'car', id: this.currentVehicle.id, label: 'Exit Vehicle' }
         : this.findNearbyInteraction(),
       dialogue: this.dialogue,
       activeMission: this.activeMission ? { ...this.activeMission } : null,
       gpsTarget: this.gpsTarget,
       blips,
       buildings: this.world ? this.world.minimapBuildings : [],
+      activeCheats: { ...this.activeCheats },
     });
   }
 

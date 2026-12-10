@@ -2,13 +2,24 @@ export type GamePhase = 'loading' | 'title' | 'playing' | 'paused';
 
 export type GraphicsQuality = 'high' | 'medium' | 'low';
 
-export type WeatherMode = 'clear' | 'rain' | 'storm';
+export type WeatherMode = 'clear' | 'rain';
 
 export type CameraViewMode = 'back' | 'front' | 'side';
 
 export type HudLayoutPreset = 'default' | 'compact' | 'wide';
 
 export type EngineStatus = 'OK' | 'WARN' | 'CRIT';
+
+export type WeaponId = 'fist' | 'pistol' | 'shotgun' | 'ak47' | 'sniper' | 'rpg';
+
+export type VehicleVariant =
+  | 'sedan'
+  | 'coupe'
+  | 'suv'
+  | 'hyper'
+  | 'sport_bike'
+  | 'super_bike'
+  | 'dirt_bike';
 
 export interface HudButtonOffsets {
   leftPadX: number;
@@ -17,6 +28,10 @@ export interface HudButtonOffsets {
   rightPadY: number;
   camStickX: number;
   camStickY: number;
+  hotbarX: number;
+  hotbarY: number;
+  topToolsX: number;
+  topToolsY: number;
 }
 
 export interface GameSettings {
@@ -25,15 +40,19 @@ export interface GameSettings {
   sfxVolume: number; // 0..1
   quality: GraphicsQuality;
   shadows: boolean;
-  resolutionScale: number; // 0.65..1.5
-  cameraSensitivity: number; // 0.5..2.0
-  buttonScale: number; // 0.8..1.35
+  resolutionScale: number; // 0.6..1.5
+  cameraSensitivity: number; // 0.4..2.2
+  joystickSensitivity: number; // 0.5..2.0
+  cameraSmoothness: number; // 0.1..1.0
+  fpsCap: 30 | 45 | 60 | 0; // 0 = unlimited
+  lowRamMode: boolean; // 2GB RAM optimization mode
+  buttonScale: number; // 0.75..1.4
   hudOpacity: number; // 0.5..1.0
   hapticsEnabled: boolean;
+  showDirectionPad: boolean;
   hudLayout: HudLayoutPreset;
   buttonOffsets: HudButtonOffsets;
   weather: WeatherMode;
-  dayCycleSpeed: number; // 0 = paused, 1 = normal, 3 = fast
 }
 
 export interface LoadingProgress {
@@ -78,12 +97,13 @@ export interface AABBCollider {
 export interface MinimapBlip {
   x: number;
   z: number;
-  kind: 'car' | 'police_car' | 'npc' | 'police_npc' | 'pickup' | 'gps';
+  kind: 'car' | 'bike' | 'npc' | 'pickup' | 'loot' | 'gps';
   yaw?: number;
 }
 
 export type InteractionKind =
   | 'car'
+  | 'bike'
   | 'npc'
   | 'gun_shop'
   | 'dealership'
@@ -93,8 +113,10 @@ export type InteractionKind =
   | 'garage'
   | 'hospital'
   | 'diner'
-  | 'police_desk'
+  | 'job_hub'
   | 'bench'
+  | 'loot_crate'
+  | 'dropped_item'
   | 'door';
 
 export interface NearbyInteraction {
@@ -129,6 +151,11 @@ export interface CharacterCustomization {
   visorHex: number;
 }
 
+export interface WeaponAmmoRecord {
+  inClip: number;
+  reserve: number;
+}
+
 export interface ActiveMissionState {
   id: string;
   title: string;
@@ -146,7 +173,8 @@ export interface SaveData {
   money: number;
   lastDailyClaimDate: string;
   ownedItems: string[];
-  equippedItem: string | null;
+  equippedItem: WeaponId;
+  weaponAmmo: Record<string, WeaponAmmoRecord>;
   houseStorageItems: string[];
   unlockedFurniture: string[];
   ownedCars: OwnedCarRecord[];
@@ -154,28 +182,47 @@ export interface SaveData {
   customization: CharacterCustomization;
   playerPos: { x: number; y: number; z: number; yaw: number };
   completedMissions: number;
-  timeOfDay: number; // 0..24
   settings: GameSettings;
+}
+
+export interface ActiveCheatsState {
+  superJump: boolean;
+  superSpeed: boolean;
+  moonGravity: boolean;
+  infiniteAmmo: boolean;
+  infiniteNitro: boolean;
 }
 
 export interface HudSnapshot {
   health: number;
   maxHealth: number;
+  armor: number;
+  maxArmor: number;
   stamina: number;
   money: number;
-  wantedLevel: number; // 0..5
-  wantedCooldown: number; // 0..1
   inVehicle: boolean;
+  inBike: boolean;
   vehicleName: string;
   speedKmh: number;
   telemetry: VehicleTelemetry;
   district: string;
   insideBuilding: string | null;
   isSitting: boolean;
+  isCrouching: boolean;
+  isProne: boolean;
+  isFlying: boolean;
+  isAiming: boolean;
   cameraMode: CameraViewMode;
-  timeOfDay: number;
   weather: WeatherMode;
-  equippedItemName: string | null;
+  equippedWeaponId: WeaponId;
+  equippedItemName: string;
+  weaponSlotIndex: number;
+  weaponAmmoInClip: number;
+  weaponClipSize: number;
+  weaponReserveAmmo: number;
+  isReloading: boolean;
+  zoomLevel: number;
+  buildCount: number;
   playerX: number;
   playerZ: number;
   playerYaw: number;
@@ -187,6 +234,7 @@ export interface HudSnapshot {
   gpsTarget: { x: number; z: number; label: string } | null;
   blips: MinimapBlip[];
   buildings: Array<{ x: number; z: number; w: number; d: number; kind: 'building' | 'house' | 'special'; label?: string }>;
+  activeCheats: ActiveCheatsState;
 }
 
 export interface InputState {
@@ -196,6 +244,11 @@ export interface InputState {
   camStickY: number;
   steerButton: number; // -1 left, 0 none, +1 right
   sprint: boolean;
+  crouch: boolean;
+  prone: boolean;
+  aimActive: boolean;
+  flyUp: boolean;
+  flyDown: boolean;
   jumpPressed: boolean;
   accelerate: boolean;
   brake: boolean;
@@ -205,4 +258,5 @@ export interface InputState {
   hornPressed: boolean;
   interactPressed: boolean;
   actionPressed: boolean;
+  meleePressed: boolean;
 }

@@ -1,11 +1,13 @@
 import React from 'react';
-import { Download, Globe, Play, Volume2, VolumeX } from 'lucide-react';
+import { Download, Globe, Play, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import type { LoadingProgress } from '../game/types';
 
 interface LoadingTitleScreenProps {
   progress: LoadingProgress;
   muted: boolean;
   downloadingZip: boolean;
+  canInstallPwa: boolean;
+  onInstallPwa: () => void;
   onToggleMute: () => void;
   onPlay: () => void;
   onDownloadZip: () => void;
@@ -16,6 +18,8 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
   progress,
   muted,
   downloadingZip,
+  canInstallPwa,
+  onInstallPwa,
   onToggleMute,
   onPlay,
   onDownloadZip,
@@ -26,22 +30,32 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
       className="fixed inset-0 z-30 flex flex-col justify-between p-5 sm:p-8"
       style={{
         background:
-          'radial-gradient(circle at 50% 42%, rgba(12, 8, 12, 0.35) 0%, rgba(9, 9, 13, 0.88) 72%, rgba(6, 6, 9, 0.96) 100%)',
+          'radial-gradient(circle at 50% 42%, rgba(12, 18, 32, 0.35) 0%, rgba(9, 12, 20, 0.85) 72%, rgba(6, 8, 14, 0.95) 100%)',
       }}
     >
-      {/* Top Bar: Portal, ZIP Download & Audio Toggle */}
+      {/* Top Bar: Website Portal, Direct Install/Download & Audio Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 rounded-lg border border-red-600/35 bg-[#0b0c12]/90 px-3 py-1.5 text-[11px] font-bold tracking-[0.18em] text-red-400 uppercase">
-          Open World WebGL · Android Ready
+        <div className="flex items-center gap-2 rounded-lg border border-sky-500/40 bg-[#0b0e18]/90 px-3 py-1.5 text-[11px] font-bold tracking-[0.14em] text-sky-300 uppercase">
+          2GB RAM Android Ready · Bright Daytime Open World
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canInstallPwa && (
+            <button
+              type="button"
+              onClick={onInstallPwa}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-black text-slate-950 shadow-lg hover:bg-emerald-400"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span>Install App</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenWebsite}
             className="flex cursor-pointer items-center gap-2 rounded-lg border border-red-600/45 bg-[#120b0e]/95 px-3 py-2 text-xs font-bold text-red-200 transition-colors hover:border-red-400 hover:text-white"
           >
             <Globe className="h-3.5 w-3.5 text-red-400" />
-            <span>Official Website</span>
+            <span>Official Website &amp; Cheats</span>
           </button>
           <button
             type="button"
@@ -50,7 +64,7 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
             className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-[#0d1018]/95 px-3 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-red-500/50 hover:text-white disabled:opacity-45"
           >
             <Download className="h-3.5 w-3.5 text-sky-400" />
-            <span>{downloadingZip ? 'Packaging ZIP...' : 'Download ZIP'}</span>
+            <span>{downloadingZip ? 'Packaging...' : 'Download Bundle'}</span>
           </button>
           <button
             type="button"
@@ -68,7 +82,7 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
         </div>
       </div>
 
-      {/* Center: Bespoke DARK 3D SVG Logo Lockup + Loading Bar or PLAY CTA */}
+      {/* Center: DARK 3D SVG Logo Lockup + Loading Bar or PLAY CTA */}
       <div className="mx-auto flex w-full max-w-md flex-col items-center text-center">
         <svg
           viewBox="0 0 360 110"
@@ -124,13 +138,13 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
           <text
             x="80"
             y="92"
-            fill="#94a3b8"
+            fill="#cbd5e1"
             fontSize="11"
             fontWeight="700"
-            letterSpacing="3.5"
+            letterSpacing="3.2"
             fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
           >
-            OBSIDIAN METROPOLIS
+            SUNLIGHT OPEN WORLD
           </text>
         </svg>
 
@@ -148,7 +162,7 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
             </div>
           </div>
         ) : (
-          <div className="mt-3 flex w-full max-w-xs flex-col items-center gap-3">
+          <div className="mt-3 flex w-full max-w-xs flex-col items-center gap-2.5">
             <button
               type="button"
               onClick={onPlay}
@@ -162,8 +176,8 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
       </div>
 
       {/* Bottom Control Hint Line */}
-      <div className="text-center text-[11px] font-medium tracking-wide text-slate-400">
-        Left Stick Move · Right Stick / Drag Camera · Steer · Nitro · Handbrake · Enter Cars &amp; Shops
+      <div className="text-center text-[11px] font-medium tracking-wide text-slate-300">
+        Bikes &amp; Hypercars · 6 Weapons · Enterable Loot Houses · Smartphone 24 Cheats · 2GB RAM Smooth
       </div>
     </div>
   );

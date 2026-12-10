@@ -1,11 +1,22 @@
 import * as THREE from 'three';
 import type { LoadedAssetBundle } from './assetPipeline';
-import { buildWeaponPropMesh } from './gltfFactory';
+import { buildDetailedWeaponMesh } from './gltfFactory';
 import type { ProceduralTextureSet } from './proceduralTextures';
 import type { AABBCollider, InteractionKind, WeatherMode } from './types';
 
 export interface PickupItem {
   id: string;
+  mesh: THREE.Group;
+  x: number;
+  z: number;
+  cooldown: number;
+}
+
+export interface LootItem {
+  id: string;
+  kind: 'cash' | 'armor' | 'medkit' | 'ammo';
+  label: string;
+  amount: number;
   mesh: THREE.Group;
   x: number;
   z: number;
@@ -43,6 +54,7 @@ export interface WorldBuildResult {
   colliders: AABBCollider[];
   minimapBuildings: Array<{ x: number; z: number; w: number; d: number; kind: 'building' | 'house' | 'special'; label?: string }>;
   pickups: PickupItem[];
+  lootItems: LootItem[];
   interactiveZones: InteractiveZone[];
   buildingZones: BuildingZone[];
   doors: SwingingDoor[];
@@ -50,7 +62,7 @@ export interface WorldBuildResult {
   blockCenters: number[];
   cityLimit: number;
   sunLight: THREE.DirectionalLight;
-  updateEnvironment: (timeOfDay: number, weather: WeatherMode, focusX: number, focusZ: number, dt: number) => void;
+  updateEnvironment: (weather: WeatherMode, focusX: number, focusZ: number, dt: number) => void;
   dispose: () => void;
 }
 
@@ -74,16 +86,16 @@ function makeSignTexture(title: string, subtitle: string, accentHex: string): TH
   c.width = 512;
   c.height = 128;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#090e1a';
+  ctx.fillStyle = '#0f172a';
   ctx.fillRect(0, 0, 512, 128);
   ctx.strokeStyle = accentHex;
   ctx.lineWidth = 6;
   ctx.strokeRect(6, 6, 500, 116);
   ctx.fillStyle = accentHex;
-  ctx.font = '900 44px Inter, system-ui, sans-serif';
+  ctx.font = '900 42px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(title, 256, 62);
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillText(title, 256, 60);
+  ctx.fillStyle = '#e2e8f0';
   ctx.font = '700 22px Inter, system-ui, sans-serif';
   ctx.fillText(subtitle, 256, 98);
   const tex = new THREE.CanvasTexture(c);
@@ -112,18 +124,18 @@ export function buildOpenWorldCity(
     return m;
   };
 
-  // 1. Dynamic Day/Night Sky Dome + Sun
-  const skyGeo = trackGeo(new THREE.SphereGeometry(560, 32, 20));
+  // 1. Permanent Bright Daytime Sky Dome + Sun
+  const skyGeo = trackGeo(new THREE.SphereGeometry(560, 28, 18));
   const skyMat = trackMat(
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x060914) },
-        midColor: { value: new THREE.Color(0x131d36) },
-        horizonColor: { value: new THREE.Color(0x2a223d) },
-        sunColor: { value: new THREE.Color(0xf59e0b) },
-        sunDir: { value: new THREE.Vector3(0.65, 0.24, -0.72).normalize() },
+        topColor: { value: new THREE.Color(0x1d6fe8) },
+        midColor: { value: new THREE.Color(0x60a5fa) },
+        horizonColor: { value: new THREE.Color(0xdbeafe) },
+        sunColor: { value: new THREE.Color(0xfffbeb) },
+        sunDir: { value: new THREE.Vector3(0.58, 0.72, -0.45).normalize() },
       },
       vertexShader: `
         varying vec3 vWorldDir;
@@ -142,11 +154,11 @@ export function buildOpenWorldCity(
         uniform vec3 sunDir;
         void main() {
           float h = clamp(vWorldDir.y, 0.0, 1.0);
-          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
-          col = mix(col, topColor, smoothstep(0.22, 0.85, h));
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.3, h));
+          col = mix(col, topColor, smoothstep(0.25, 0.85, h));
           float sunDot = max(dot(normalize(vWorldDir), sunDir), 0.0);
-          col += sunColor * pow(sunDot, 22.0) * 0.55;
-          col += vec3(1.0, 0.92, 0.78) * smoothstep(0.9985, 0.9996, sunDot) * 1.4;
+          col += sunColor * pow(sunDot, 26.0) * 0.45;
+          col += vec3(1.0, 0.98, 0.92) * smoothstep(0.9985, 0.9996, sunDot) * 1.4;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -154,21 +166,21 @@ export function buildOpenWorldCity(
   );
   worldGroup.add(new THREE.Mesh(skyGeo, skyMat));
 
-  const fog = new THREE.FogExp2(0x171b2e, 0.0038);
+  const fog = new THREE.FogExp2(0xdbeafe, 0.0024);
   scene.fog = fog;
 
-  // 2. Lighting Rig
-  const hemiLight = new THREE.HemisphereLight(0x6488cc, 0x1e1b24, 0.9);
+  // 2. Permanent Bright Sunlight Rig
+  const hemiLight = new THREE.HemisphereLight(0xbbe1ff, 0x3b4252, 1.05);
   hemiLight.position.set(0, 90, 0);
   worldGroup.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xffcf99, 2.1);
-  sunLight.position.set(95, 55, -105);
+  const sunLight = new THREE.DirectionalLight(0xfffcf5, 2.45);
+  sunLight.position.set(85, 110, -75);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 2048;
   sunLight.shadow.mapSize.height = 2048;
   sunLight.shadow.camera.near = 5;
-  sunLight.shadow.camera.far = 230;
+  sunLight.shadow.camera.far = 240;
   const d = 58;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
@@ -179,15 +191,15 @@ export function buildOpenWorldCity(
   worldGroup.add(sunLight);
   worldGroup.add(sunLight.target);
 
-  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
-  rimLight.position.set(-70, 35, 80);
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
+  rimLight.position.set(-70, 40, 80);
   worldGroup.add(rimLight);
 
-  // 3. Extended Outer Ground + Mountain Horizon Ring
+  // 3. Extended Sunlit Terrain + Mountain Horizon Ring
   const outerGroundGeo = trackGeo(new THREE.PlaneGeometry(1050, 1050));
   outerGroundGeo.rotateX(-Math.PI / 2);
   const outerGroundMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x111622, roughness: 0.95, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({ color: 0x385239, roughness: 0.95, metalness: 0.02 }),
   );
   const outerGround = new THREE.Mesh(outerGroundGeo, outerGroundMat);
   outerGround.position.y = -0.04;
@@ -195,7 +207,7 @@ export function buildOpenWorldCity(
   worldGroup.add(outerGround);
 
   const ridgeGeo = trackGeo(new THREE.ConeGeometry(34, 46, 6));
-  const ridgeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x131928, roughness: 0.92, metalness: 0.05 }));
+  const ridgeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x52657a, roughness: 0.9, metalness: 0.05 }));
   const ridgeCount = 44;
   const ridgeInst = new THREE.InstancedMesh(ridgeGeo, ridgeMat, ridgeCount);
   const dummy = new THREE.Object3D();
@@ -217,7 +229,7 @@ export function buildOpenWorldCity(
     new THREE.MeshStandardMaterial({
       map: textures.asphaltRoad,
       roughness: 0.82,
-      metalness: 0.1,
+      metalness: 0.08,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -227,7 +239,7 @@ export function buildOpenWorldCity(
     new THREE.MeshStandardMaterial({
       map: textures.intersectionRoad,
       roughness: 0.8,
-      metalness: 0.1,
+      metalness: 0.08,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -313,64 +325,105 @@ export function buildOpenWorldCity(
   sidewalkInst.computeBoundingSphere();
   worldGroup.add(sidewalkInst);
 
-  // Shared Materials
+  // Shared Materials (bright daytime balance)
   const skyscraperMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.skyscraperFacade,
-      emissive: 0x0b1729,
+      emissive: 0x0f172a,
       emissiveMap: textures.skyscraperFacade,
-      emissiveIntensity: 0.55,
-      roughness: 0.34,
-      metalness: 0.65,
+      emissiveIntensity: 0.14,
+      roughness: 0.36,
+      metalness: 0.55,
     }),
   );
   const darkConcreteMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1e2636, roughness: 0.82, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78, metalness: 0.12 }),
   );
   const interiorFloorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x262f40, roughness: 0.65, metalness: 0.1 }),
+    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65, metalness: 0.08 }),
   );
   const interiorWallMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78, metalness: 0.08 }),
+    new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75, metalness: 0.05 }),
   );
   const glassDoorMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
+      color: 0x7dd3fc,
       transparent: true,
       opacity: 0.45,
       roughness: 0.1,
-      metalness: 0.8,
+      metalness: 0.75,
     }),
   );
   const neonTrimCyan = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 1.8, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 1.1, roughness: 0.25 }),
   );
   const neonTrimAmber = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 1.6, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 1.1, roughness: 0.25 }),
   );
   const neonTrimRose = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 1.6, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 1.1, roughness: 0.25 }),
+  );
+  const neonTrimEmerald = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 1.1, roughness: 0.25 }),
   );
   const houseWallMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.houseFacade,
-      emissive: 0x1c1409,
-      emissiveMap: textures.houseFacade,
-      emissiveIntensity: 0.35,
-      roughness: 0.78,
-      metalness: 0.05,
+      roughness: 0.76,
+      metalness: 0.04,
     }),
   );
-  const roofMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.72, metalness: 0.15 }));
-  const grassMat = trackMat(new THREE.MeshStandardMaterial({ map: textures.grass, roughness: 0.92, metalness: 0.02 }));
-  const woodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.78, metalness: 0.05 }));
+  const roofMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.72, metalness: 0.1 }));
+  const grassMat = trackMat(new THREE.MeshStandardMaterial({ map: textures.grass, roughness: 0.9, metalness: 0.02 }));
+  const woodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.76, metalness: 0.05 }));
 
   const colliders: AABBCollider[] = [];
   const minimapBuildings: Array<{ x: number; z: number; w: number; d: number; kind: 'building' | 'house' | 'special'; label?: string }> = [];
   const interactiveZones: InteractiveZone[] = [];
   const buildingZones: BuildingZone[] = [];
   const doors: SwingingDoor[] = [];
+  const lootItems: LootItem[] = [];
   const treePositions: Array<{ x: number; z: number; scale: number }> = [];
+
+  // Shared Loot Crate builder
+  const lootCrateGeo = trackGeo(new THREE.BoxGeometry(0.7, 0.55, 0.7));
+  const lootRingGeo = trackGeo(new THREE.TorusGeometry(0.55, 0.045, 8, 20));
+  const lootMaterials: Record<LootItem['kind'], THREE.Material> = {
+    cash: trackMat(new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 1.1, metalness: 0.5, roughness: 0.25 })),
+    armor: trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.1, metalness: 0.5, roughness: 0.25 })),
+    medkit: trackMat(new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x059669, emissiveIntensity: 1.1, metalness: 0.4, roughness: 0.3 })),
+    ammo: trackMat(new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xea580c, emissiveIntensity: 1.1, metalness: 0.5, roughness: 0.25 })),
+  };
+
+  const spawnLootCrate = (id: string, kind: LootItem['kind'], x: number, z: number) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0.52, z);
+    const box = new THREE.Mesh(lootCrateGeo, lootMaterials[kind]);
+    box.castShadow = true;
+    const ring = new THREE.Mesh(lootRingGeo, lootMaterials[kind]);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.25;
+    g.add(box, ring);
+    worldGroup.add(g);
+
+    const cfg: Record<LootItem['kind'], { label: string; amount: number }> = {
+      cash: { label: 'Cash Stash (+$450)', amount: 450 },
+      armor: { label: 'Body Armor (+50 Shield)', amount: 50 },
+      medkit: { label: 'First Aid Kit (+45 HP)', amount: 45 },
+      ammo: { label: 'Ammo Supply (+30 Rounds)', amount: 30 },
+    };
+
+    lootItems.push({
+      id,
+      kind,
+      label: cfg[kind].label,
+      amount: cfg[kind].amount,
+      mesh: g,
+      x,
+      z,
+      cooldown: 0,
+    });
+  };
 
   const addBench = (bx: number, bz: number, yaw: number, id: string) => {
     const g = new THREE.Group();
@@ -404,7 +457,6 @@ export function buildOpenWorldCity(
     });
   };
 
-  // Helper: Enterable 3D Building with openable front door, hollow interior & wall colliders
   const addEnterableBuilding = (opts: {
     name: string;
     cx: number;
@@ -427,7 +479,6 @@ export function buildOpenWorldCity(
     group.position.set(cx, 0.11, cz);
     worldGroup.add(group);
 
-    // Interior Floor & Roof
     const floor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, 0.08, depth)), interiorFloorMat);
     floor.position.y = 0.04;
     floor.receiveShadow = true;
@@ -443,14 +494,12 @@ export function buildOpenWorldCity(
     trim.position.y = h + 0.44;
     group.add(trim);
 
-    // Back Wall
     const backWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, wallT)), interiorWallMat);
     backWall.position.set(0, h / 2, -depth / 2 + wallT / 2);
     backWall.castShadow = true;
     backWall.receiveShadow = true;
     group.add(backWall);
 
-    // Left & Right Side Walls
     const leftWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallT, h, depth)), interiorWallMat);
     leftWall.position.set(-w / 2 + wallT / 2, h / 2, 0);
     leftWall.castShadow = true;
@@ -459,7 +508,6 @@ export function buildOpenWorldCity(
     rightWall.position.x = w / 2 - wallT / 2;
     group.add(leftWall, rightWall);
 
-    // Front Wall split around doorway (+Z face)
     const sideFrontW = (w - doorW) / 2;
     const fLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(sideFrontW, h, wallT)), interiorWallMat);
     fLeft.position.set(-w / 2 + sideFrontW / 2, h / 2, depth / 2 - wallT / 2);
@@ -470,7 +518,6 @@ export function buildOpenWorldCity(
     lintel.position.set(0, doorH + (h - doorH) / 2, depth / 2 - wallT / 2);
     group.add(fLeft, fRight, lintel);
 
-    // Swinging Glass Door
     const doorPivot = new THREE.Group();
     doorPivot.position.set(-doorW / 2, 0.08, depth / 2 - wallT / 2);
     const doorLeaf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW * 0.92, doorH - 0.1, 0.12)), glassDoorMat);
@@ -485,7 +532,6 @@ export function buildOpenWorldCity(
       currentAngle: 0,
     });
 
-    // Neon Signboard above front entrance
     const signTex = makeSignTexture(signTitle, signSubtitle, accentColor);
     disposableTexs.push(signTex);
     const signMat = trackMat(
@@ -493,7 +539,7 @@ export function buildOpenWorldCity(
         map: signTex,
         emissive: 0xffffff,
         emissiveMap: signTex,
-        emissiveIntensity: 0.75,
+        emissiveIntensity: 0.45,
         roughness: 0.3,
       }),
     );
@@ -501,12 +547,10 @@ export function buildOpenWorldCity(
     sign.position.set(0, doorH + 1.1, depth / 2 + 0.15);
     group.add(sign);
 
-    // Interior warm ceiling light
     const lightFixture = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.12, 0.8)), accentMat);
     lightFixture.position.set(0, h - 0.1, 0);
     group.add(lightFixture);
 
-    // Wall colliders (leaving front doorway open!)
     colliders.push(
       { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - depth / 2, maxZ: cz - depth / 2 + wallT, height: h, kind: 'wall' },
       { minX: cx - w / 2, maxX: cx - w / 2 + wallT, minZ: cz - depth / 2, maxZ: cz + depth / 2, height: h, kind: 'wall' },
@@ -536,19 +580,19 @@ export function buildOpenWorldCity(
       d: 14,
       h: 5.2,
       signTitle: 'TACTICAL ARMORY',
-      signSubtitle: 'ENERGY GEAR & UPGRADES',
+      signSubtitle: 'WEAPONS · AMMO · ARMOR',
       accentColor: '#f59e0b',
       accentMat: neonTrimAmber,
       mapLabel: 'GUN',
     });
-    // 3D Counter & Weapon Display Racks
     const counter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8, 1.05, 1.2)), darkConcreteMat);
     counter.position.set(0, 0.56, -2.5);
     g.add(counter);
-    [0x38bdf8, 0x22d3ee, 0xf59e0b, 0xa855f7].forEach((col, i) => {
-      const wMesh = buildWeaponPropMesh(col, i >= 2);
-      wMesh.scale.setScalar(1.6);
-      wMesh.position.set(-3 + i * 2, 1.8, -6.2);
+    (['pistol', 'shotgun', 'ak47', 'sniper', 'rpg'] as const).forEach((wId, i) => {
+      const wMesh = buildDetailedWeaponMesh(wId);
+      if (!wMesh) return;
+      wMesh.scale.setScalar(1.65);
+      wMesh.position.set(-3.6 + i * 1.8, 1.9, -6.2);
       wMesh.rotation.y = Math.PI / 2;
       g.add(wMesh);
     });
@@ -562,7 +606,7 @@ export function buildOpenWorldCity(
     });
   }
 
-  // === 2. CAR DEALERSHIP (48, 0) ===
+  // === 2. CAR & BIKE DEALERSHIP (48, 0) ===
   {
     const g = addEnterableBuilding({
       name: 'Apex Motors Dealership',
@@ -572,60 +616,60 @@ export function buildOpenWorldCity(
       d: 16,
       h: 5.8,
       signTitle: 'APEX MOTORS',
-      signSubtitle: 'BUY · SELL · CUSTOMIZE',
+      signSubtitle: 'CARS · BIKES · CUSTOMIZE',
       accentColor: '#38bdf8',
       accentMat: neonTrimCyan,
       mapLabel: 'CAR',
     });
-    // Turntable & Showcase 3D Car inside Dealership
     const pad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.4, 3.6, 0.16, 24)), darkConcreteMat);
-    pad.position.set(-2.5, 0.12, -1);
+    pad.position.set(-2.8, 0.12, -1);
     g.add(pad);
     const displayCar = assets.gltfs.hyper.scene.clone(true);
-    displayCar.position.set(-2.5, 0.2, -1);
+    displayCar.position.set(-2.8, 0.2, -1);
     displayCar.rotation.y = Math.PI / 5;
     g.add(displayCar);
+    const displayBike = assets.gltfs.super_bike.scene.clone(true);
+    displayBike.position.set(2.8, 0.12, -1.2);
+    displayBike.rotation.y = -Math.PI / 4;
+    g.add(displayBike);
     const desk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.2, 1.05, 1.2)), darkConcreteMat);
-    desk.position.set(5.2, 0.56, -2.5);
+    desk.position.set(5.4, 0.56, -2.5);
     g.add(desk);
     interactiveZones.push({
       id: 'dealership_desk',
       kind: 'dealership',
-      label: 'Open Car Dealership',
+      label: 'Open Vehicle Dealership',
       x: 52,
       z: -0.5,
       radius: 4.5,
     });
   }
 
-  // === 3. POLICE STATION (0, -48) ===
+  // === 3. METRO JOB & COURIER HUB (0, -48) [Replaces Police Station] ===
   {
     const g = addEnterableBuilding({
-      name: 'Precinct 09 Police Station',
+      name: 'Metro Transport & Job Hub',
       cx: 0,
       cz: -48,
       w: 18,
       d: 15,
       h: 5.8,
-      signTitle: 'PRECINCT 09',
-      signSubtitle: 'OBSIDIAN CITY POLICE',
-      accentColor: '#60a5fa',
-      accentMat: neonTrimCyan,
-      mapLabel: 'PD',
+      signTitle: 'METRO JOB HUB',
+      signSubtitle: 'COURIER · STUNT · CASH JOBS',
+      accentColor: '#10b981',
+      accentMat: neonTrimEmerald,
+      mapLabel: 'JOB',
     });
     const desk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.5, 1.1, 1.2)), darkConcreteMat);
     desk.position.set(0, 0.58, -1.8);
     g.add(desk);
-    // Holding cell bars in back
-    for (let b = -4; b <= 4; b += 1.0) {
-      const bar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 3.6, 8)), darkConcreteMat);
-      bar.position.set(b, 1.85, -4.8);
-      g.add(bar);
-    }
+    const kiosk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 2.1, 0.9)), neonTrimEmerald);
+    kiosk.position.set(-5.2, 1.1, -3.5);
+    g.add(kiosk);
     interactiveZones.push({
-      id: 'police_front_desk',
-      kind: 'police_desk',
-      label: 'Police Desk (Clear Wanted / Patrol Job)',
+      id: 'job_hub_desk',
+      kind: 'job_hub',
+      label: 'Metro Job Desk (Courier Mission / Quick Pay)',
       x: 0,
       z: -48.5,
       radius: 3.8,
@@ -635,7 +679,7 @@ export function buildOpenWorldCity(
   // === 4. HOSPITAL (-48, -48) ===
   {
     const g = addEnterableBuilding({
-      name: 'Obsidian Med Center',
+      name: 'Sunrise Med Center',
       cx: -48,
       cz: -48,
       w: 16,
@@ -665,14 +709,14 @@ export function buildOpenWorldCity(
   // === 5. RESTAURANT / DINER (48, 48) ===
   {
     const g = addEnterableBuilding({
-      name: 'Neon Bites Diner',
+      name: 'Skyline Bites Diner',
       cx: 48,
       cz: 48,
       w: 16,
       d: 14,
       h: 4.8,
-      signTitle: 'NEON BITES',
-      signSubtitle: 'CYBER RAMEN & COFFEE',
+      signTitle: 'SKYLINE BITES',
+      signSubtitle: 'MASALA CHAI & GRILL',
       accentColor: '#fb923c',
       accentMat: neonTrimAmber,
       mapLabel: 'EAT',
@@ -686,7 +730,7 @@ export function buildOpenWorldCity(
     interactiveZones.push({
       id: 'diner_counter',
       kind: 'diner',
-      label: 'Order Cyber Ramen (+45 HP & Stamina — $25)',
+      label: 'Order Street Meal (+45 HP & Stamina — $25)',
       x: 48,
       z: 46,
       radius: 3.6,
@@ -718,7 +762,6 @@ export function buildOpenWorldCity(
       accentMat: neonTrimCyan,
       mapLabel: 'HOME',
     });
-    // Bedroom Bed
     const bedFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 0.5, 2.8)), woodMat);
     bedFrame.position.set(-4.8, 0.3, -4.2);
     const mattress = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.0, 0.3, 2.5)), neonTrimCyan);
@@ -727,13 +770,12 @@ export function buildOpenWorldCity(
     interactiveZones.push({
       id: 'house_bed',
       kind: 'house_bed',
-      label: 'Sleep in Bed (Heal & Advance Time)',
+      label: 'Rest on Bed (Heal HP & Shield)',
       x: -103.8,
       z: 92.5,
       radius: 2.8,
     });
 
-    // Living Room Sofa
     const sofa = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 0.65, 1.1)), darkConcreteMat);
     sofa.position.set(4.0, 0.38, -2.5);
     g.add(sofa);
@@ -748,7 +790,6 @@ export function buildOpenWorldCity(
       sitY: 0.18,
     });
 
-    // Storage Locker
     const locker = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 2.1, 0.9)), darkConcreteMat);
     locker.position.set(0, 1.1, -6.2);
     g.add(locker);
@@ -761,7 +802,6 @@ export function buildOpenWorldCity(
       radius: 2.8,
     });
 
-    // Attached Personal Garage Bay (-84, 96)
     const garageGroup = new THREE.Group();
     garageGroup.position.set(-84, 0.11, 96);
     const gPad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9, 0.12, 11)), darkConcreteMat);
@@ -777,14 +817,14 @@ export function buildOpenWorldCity(
     interactiveZones.push({
       id: 'personal_garage',
       kind: 'garage',
-      label: 'Personal Garage (Spawn / Customize Car)',
+      label: 'Personal Garage (Spawn / Customize Car & Bike)',
       x: -84,
       z: 98,
       radius: 4.5,
     });
   }
 
-  // Standard Skyscraper & House builders for remaining blocks
+  // Standard Skyscraper & House builders
   const addSkyscraper = (cx: number, cz: number, w: number, dSize: number, h: number, accentAmber: boolean) => {
     const group = new THREE.Group();
     group.position.set(cx, 0.11, cz);
@@ -834,6 +874,115 @@ export function buildOpenWorldCity(
     minimapBuildings.push({ x: cx, z: cz, w, d: dSize, kind: 'building' });
   };
 
+  // Enterable Residential House with Interior Bed, Table, Swinging Door & Loot Crate
+  let enterableHouseCount = 0;
+  const addEnterableHouse = (
+    cx: number,
+    cz: number,
+    w: number,
+    dSize: number,
+    h: number,
+    facingNorth: boolean,
+    lootKind: LootItem['kind'],
+  ) => {
+    enterableHouseCount += 1;
+    const wallT = 0.36;
+    const doorW = 2.4;
+    const doorH = 2.55;
+    const yaw = facingNorth ? Math.PI : 0;
+
+    const group = new THREE.Group();
+    group.position.set(cx, 0.11, cz);
+    worldGroup.add(group);
+
+    // Interior Floor
+    const floor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, 0.12, dSize)), interiorFloorMat);
+    floor.position.y = 0.06;
+    floor.receiveShadow = true;
+    group.add(floor);
+
+    // Pitched Roof
+    const roofH = 2.1;
+    const roofGeo = trackGeo(new THREE.ConeGeometry(Math.max(w, dSize) * 0.78, roofH, 4));
+    roofGeo.rotateY(Math.PI / 4);
+    const roof = new THREE.Mesh(roofGeo, roofMat);
+    roof.position.y = h + roofH / 2;
+    roof.castShadow = true;
+    group.add(roof);
+
+    // Side Walls (-X and +X)
+    const leftWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallT, h, dSize)), houseWallMat);
+    leftWall.position.set(-w / 2 + wallT / 2, h / 2, 0);
+    leftWall.castShadow = true;
+    leftWall.receiveShadow = true;
+    const rightWall = leftWall.clone();
+    rightWall.position.x = w / 2 - wallT / 2;
+    group.add(leftWall, rightWall);
+
+    // Solid Back Wall vs Split Door Front Wall
+    const solidZ = facingNorth ? dSize / 2 - wallT / 2 : -dSize / 2 + wallT / 2;
+    const doorZ = facingNorth ? -dSize / 2 + wallT / 2 : dSize / 2 - wallT / 2;
+
+    const backWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, wallT)), houseWallMat);
+    backWall.position.set(0, h / 2, solidZ);
+    backWall.castShadow = true;
+    backWall.receiveShadow = true;
+    group.add(backWall);
+
+    const sideFrontW = (w - doorW) / 2;
+    const fLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(sideFrontW, h, wallT)), houseWallMat);
+    fLeft.position.set(-w / 2 + sideFrontW / 2, h / 2, doorZ);
+    fLeft.castShadow = true;
+    const fRight = fLeft.clone();
+    fRight.position.x = w / 2 - sideFrontW / 2;
+    const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW, h - doorH, wallT)), houseWallMat);
+    lintel.position.set(0, doorH + (h - doorH) / 2, doorZ);
+    group.add(fLeft, fRight, lintel);
+
+    // Swinging Door Leaf
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(-doorW / 2, 0.12, doorZ);
+    const doorLeaf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW * 0.9, doorH - 0.1, 0.1)), woodMat);
+    doorLeaf.position.set(doorW * 0.45, (doorH - 0.1) / 2, 0);
+    doorPivot.add(doorLeaf);
+    group.add(doorPivot);
+    doors.push({
+      pivot: doorPivot,
+      x: cx,
+      z: cz + doorZ,
+      openAngle: facingNorth ? Math.PI * 0.48 : -Math.PI * 0.48,
+      currentAngle: 0,
+    });
+
+    // Interior Props (Bed + Table)
+    const bed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.7, 0.48, 2.2)), woodMat);
+    bed.position.set(-w / 2 + 1.5, 0.34, facingNorth ? 1.8 : -1.8);
+    const table = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 0.72, 1.1)), woodMat);
+    table.position.set(w / 2 - 1.5, 0.46, facingNorth ? 1.8 : -1.8);
+    group.add(bed, table);
+
+    // Colliders (open doorway gap)
+    colliders.push(
+      { minX: cx - w / 2, maxX: cx - w / 2 + wallT, minZ: cz - dSize / 2, maxZ: cz + dSize / 2, height: h, kind: 'wall' },
+      { minX: cx + w / 2 - wallT, maxX: cx + w / 2, minZ: cz - dSize / 2, maxZ: cz + dSize / 2, height: h, kind: 'wall' },
+      { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz + solidZ - wallT / 2, maxZ: cz + solidZ + wallT / 2, height: h, kind: 'wall' },
+      { minX: cx - w / 2, maxX: cx - doorW / 2, minZ: cz + doorZ - wallT / 2, maxZ: cz + doorZ + wallT / 2, height: h, kind: 'wall' },
+      { minX: cx + doorW / 2, maxX: cx + w / 2, minZ: cz + doorZ - wallT / 2, maxZ: cz + doorZ + wallT / 2, height: h, kind: 'wall' },
+    );
+
+    buildingZones.push({
+      name: `Villa #${enterableHouseCount} (Loot Inside)`,
+      minX: cx - w / 2,
+      maxX: cx + w / 2,
+      minZ: cz - dSize / 2,
+      maxZ: cz + dSize / 2,
+    });
+    minimapBuildings.push({ x: cx, z: cz, w, d: dSize, kind: 'house', label: 'H' });
+
+    // Glowing Loot Crate centered inside the house
+    spawnLootCrate(`house_loot_${enterableHouseCount}`, lootKind, cx + (yaw === 0 ? 0.2 : -0.2), cz);
+  };
+
   const addHouse = (cx: number, cz: number, w: number, dSize: number, h: number, yaw: number) => {
     const group = new THREE.Group();
     group.position.set(cx, 0.11, cz);
@@ -850,7 +999,7 @@ export function buildOpenWorldCity(
     walls.receiveShadow = true;
     group.add(walls);
 
-    const roofH = 2.4;
+    const roofH = 2.2;
     const roofGeo = trackGeo(new THREE.ConeGeometry(Math.max(w, dSize) * 0.78, roofH, 4));
     roofGeo.rotateY(Math.PI / 4);
     const roof = new THREE.Mesh(roofGeo, roofMat);
@@ -858,7 +1007,7 @@ export function buildOpenWorldCity(
     roof.castShadow = true;
     group.add(roof);
 
-    const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 2.1, 0.18)), darkConcreteMat);
+    const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 2.1, 0.18)), woodMat);
     door.position.set(0, 1.45, dSize / 2 + 0.05);
     group.add(door);
 
@@ -877,10 +1026,12 @@ export function buildOpenWorldCity(
     minimapBuildings.push({ x: cx, z: cz, w: cw, d: cd, kind: 'house' });
   };
 
+  const lootCycle: LootItem['kind'][] = ['cash', 'armor', 'ammo', 'medkit'];
+  let lootIdx = 0;
+
   // Populate remaining blocks across the 7x7 city
   for (const bx of BLOCK_CENTERS) {
     for (const bz of BLOCK_CENTERS) {
-      // Skip blocks occupied by enterable landmarks
       const isSpecial =
         (bx === -48 && bz === 0) ||
         (bx === 48 && bz === 0) ||
@@ -894,7 +1045,6 @@ export function buildOpenWorldCity(
         continue;
       }
 
-      // Central Neon Plaza & Park (0, 0)
       if (bx === 0 && bz === 0) {
         const lawn = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(26, 0.08, 26)), grassMat);
         lawn.position.set(0, 0.15, 0);
@@ -918,7 +1068,6 @@ export function buildOpenWorldCity(
         worldGroup.add(pedestal, obelisk, beacon);
 
         colliders.push({ minX: -2.6, maxX: 2.6, minZ: -2.6, maxZ: 2.6, height: 6, kind: 'prop' });
-
         addBench(-6, 5.2, 0, 'plaza_bench_1');
         addBench(6, -5.2, Math.PI, 'plaza_bench_2');
 
@@ -942,6 +1091,7 @@ export function buildOpenWorldCity(
         lawn.receiveShadow = true;
         worldGroup.add(lawn);
         addBench(bx, bz + 4, 0, `park_bench_${bx}_${bz}`);
+        spawnLootCrate(`park_loot_${bx}_${bz}`, lootCycle[lootIdx++ % lootCycle.length], bx, bz - 4);
         for (let t = 0; t < 6; t++) {
           treePositions.push({
             x: bx + (rng() - 0.5) * 22,
@@ -962,8 +1112,7 @@ export function buildOpenWorldCity(
         treePositions.push({ x: bx - 15.5, z: bz - 15.5, scale: 0.9 + rng() * 0.25 });
         treePositions.push({ x: bx + 15.5, z: bz + 15.5, scale: 0.9 + rng() * 0.25 });
       } else {
-        // Outer apartments & residential houses
-        if (rng() < 0.35) {
+        if (rng() < 0.28) {
           addSkyscraper(bx, bz, 20, 18, 13 + rng() * 9, rng() > 0.5);
         } else {
           const lawn = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(28, 0.06, 28)), grassMat);
@@ -971,10 +1120,11 @@ export function buildOpenWorldCity(
           lawn.receiveShadow = true;
           worldGroup.add(lawn);
 
-          addHouse(bx - 7.5, bz - 7.5, 9, 8, 4.2 + rng() * 1.4, 0);
+          // 2 enterable loot houses + 2 standard residential houses per block
+          addEnterableHouse(bx - 7.5, bz - 7.5, 9.2, 8.2, 4.1, false, lootCycle[lootIdx++ % lootCycle.length]);
           addHouse(bx + 7.5, bz - 7.5, 8.5, 8, 4.0 + rng() * 1.4, 0);
           addHouse(bx - 7.5, bz + 7.5, 9, 8, 4.4 + rng() * 1.4, Math.PI);
-          addHouse(bx + 7.5, bz + 7.5, 8.5, 8, 4.2 + rng() * 1.2, Math.PI);
+          addEnterableHouse(bx + 7.5, bz + 7.5, 9.2, 8.2, 4.1, true, lootCycle[lootIdx++ % lootCycle.length]);
         }
         treePositions.push({ x: bx - 15.5, z: bz, scale: 0.85 + rng() * 0.2 });
       }
@@ -999,7 +1149,7 @@ export function buildOpenWorldCity(
     });
   }
 
-  // 7b. Extra Uploaded Buildings & Environment Props from manifest.json
+  // Extra Uploaded Buildings & Props
   for (const eb of assets.extraBuildings) {
     const clone = eb.scene.clone(true);
     clone.position.set(eb.x, 0.11, eb.z);
@@ -1038,15 +1188,15 @@ export function buildOpenWorldCity(
     }
   }
   const poleGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.13, 5.2, 8));
-  const poleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.8 }));
+  const poleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.75 }));
   const armGeo = trackGeo(new THREE.BoxGeometry(1.5, 0.1, 0.1));
   const bulbGeo = trackGeo(new THREE.BoxGeometry(0.55, 0.14, 0.28));
   const bulbMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
+      color: 0xfef9c3,
       emissive: 0xfbbf24,
-      emissiveIntensity: 2.5,
-      roughness: 0.1,
+      emissiveIntensity: 0.4,
+      roughness: 0.2,
     }),
   );
 
@@ -1073,7 +1223,7 @@ export function buildOpenWorldCity(
   bulbInst.computeBoundingSphere();
   worldGroup.add(poleInst, armInst, bulbInst);
 
-  // 9. Energy / Health Pickups
+  // 9. Energy / Cash Pickups
   const pickups: PickupItem[] = [];
   const pickupCoords = [
     [0, -14],
@@ -1090,7 +1240,7 @@ export function buildOpenWorldCity(
     new THREE.MeshStandardMaterial({
       color: 0x34d399,
       emissive: 0x10b981,
-      emissiveIntensity: 1.8,
+      emissiveIntensity: 1.4,
       roughness: 0.15,
       metalness: 0.7,
     }),
@@ -1106,20 +1256,20 @@ export function buildOpenWorldCity(
     pickups.push({ id: `pickup_${i}`, mesh: g, x: px, z: pz, cooldown: 0 });
   });
 
-  // 10. Pooled 3D Weather Rain Particles
-  const rainCount = 900;
+  // 10. Pooled 3D Weather Rain Particles (light daytime rain option)
+  const rainCount = 650;
   const rainPos = new Float32Array(rainCount * 3);
   for (let i = 0; i < rainCount; i++) {
-    rainPos[i * 3] = (Math.random() - 0.5) * 65;
-    rainPos[i * 3 + 1] = Math.random() * 26;
-    rainPos[i * 3 + 2] = (Math.random() - 0.5) * 65;
+    rainPos[i * 3] = (Math.random() - 0.5) * 60;
+    rainPos[i * 3 + 1] = Math.random() * 24;
+    rainPos[i * 3 + 2] = (Math.random() - 0.5) * 60;
   }
   const rainGeo = trackGeo(new THREE.BufferGeometry());
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
   const rainMat = trackMat(
     new THREE.PointsMaterial({
-      color: 0x93c5fd,
-      size: 0.22,
+      color: 0xe0f2fe,
+      size: 0.2,
       transparent: true,
       opacity: 0.65,
       depthWrite: false,
@@ -1130,73 +1280,36 @@ export function buildOpenWorldCity(
   rainPoints.frustumCulled = false;
   worldGroup.add(rainPoints);
 
-  const cTop = new THREE.Color();
-  const cMid = new THREE.Color();
-  const cHor = new THREE.Color();
-  const cSun = new THREE.Color();
+  const updateEnvironment = (weather: WeatherMode, focusX: number, focusZ: number, dt: number) => {
+    // Permanent bright sunny daytime lighting
+    if (weather === 'rain') {
+      skyMat.uniforms.topColor.value.setHex(0x475569);
+      skyMat.uniforms.midColor.value.setHex(0x64748b);
+      skyMat.uniforms.horizonColor.value.setHex(0xcbd5e1);
+      fog.color.setHex(0xcbd5e1);
+      fog.density = 0.0042;
+      sunLight.intensity = 1.65;
+      hemiLight.intensity = 0.92;
 
-  const updateEnvironment = (
-    timeOfDay: number,
-    weather: WeatherMode,
-    focusX: number,
-    focusZ: number,
-    dt: number,
-  ) => {
-    // Sun elevation based on 24h clock (noon = 12, midnight = 0/24)
-    const sunAngle = ((timeOfDay - 6) / 24) * Math.PI * 2;
-    const sunY = Math.sin(sunAngle);
-    const sunX = Math.cos(sunAngle);
-
-    skyMat.uniforms.sunDir.value.set(sunX * 0.75, Math.max(-0.2, sunY), -0.65).normalize();
-
-    const daylight = THREE.MathUtils.clamp((sunY + 0.15) / 0.75, 0, 1);
-    const dusk = THREE.MathUtils.clamp(1 - Math.abs(sunY) * 3.5, 0, 1);
-
-    // Sky colors blend smoothly Night -> Dusk -> Day
-    cTop.setHex(0x060914).lerp(new THREE.Color(0x1d4ed8), daylight * 0.75);
-    cMid.setHex(0x11182c).lerp(new THREE.Color(0x60a5fa), daylight * 0.8);
-    cHor.setHex(0x171b2e).lerp(new THREE.Color(0xf59e0b), dusk * 0.65).lerp(new THREE.Color(0xbae6fd), daylight * 0.65);
-    cSun.setHex(0xf59e0b).lerp(new THREE.Color(0xfffbeb), daylight);
-
-    if (weather !== 'clear') {
-      const stormDark = weather === 'storm' ? 0.55 : 0.3;
-      cTop.lerp(new THREE.Color(0x1e293b), stormDark);
-      cMid.lerp(new THREE.Color(0x334155), stormDark);
-      cHor.lerp(new THREE.Color(0x334155), stormDark);
-    }
-
-    skyMat.uniforms.topColor.value.copy(cTop);
-    skyMat.uniforms.midColor.value.copy(cMid);
-    skyMat.uniforms.horizonColor.value.copy(cHor);
-    skyMat.uniforms.sunColor.value.copy(cSun);
-
-    fog.color.copy(cHor);
-    fog.density = weather === 'storm' ? 0.0088 : weather === 'rain' ? 0.0056 : 0.0036;
-
-    sunLight.color.copy(cSun);
-    sunLight.intensity = (0.55 + daylight * 1.9) * (weather === 'storm' ? 0.6 : 1);
-    hemiLight.intensity = 0.55 + daylight * 0.55;
-
-    // Streetlights & building window emissive glow stronger at night
-    const nightGlow = 1 - daylight * 0.72;
-    bulbMat.emissiveIntensity = 0.5 + nightGlow * 2.5;
-    skyscraperMat.emissiveIntensity = 0.15 + nightGlow * 0.55;
-
-    // Rain particle update
-    if (weather === 'rain' || weather === 'storm') {
       rainPoints.visible = true;
       rainPoints.position.set(focusX, 0, focusZ);
       const attr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
-      const fallSpeed = weather === 'storm' ? 28 : 20;
       for (let i = 0; i < rainCount; i++) {
-        arr[i * 3 + 1] -= fallSpeed * dt;
+        arr[i * 3 + 1] -= 21 * dt;
         if (arr[i * 3 + 1] < 0) {
-          arr[i * 3 + 1] = 24 + Math.random() * 4;
+          arr[i * 3 + 1] = 22 + Math.random() * 4;
         }
       }
       attr.needsUpdate = true;
     } else {
+      skyMat.uniforms.topColor.value.setHex(0x1d6fe8);
+      skyMat.uniforms.midColor.value.setHex(0x60a5fa);
+      skyMat.uniforms.horizonColor.value.setHex(0xdbeafe);
+      fog.color.setHex(0xdbeafe);
+      fog.density = 0.0024;
+      sunLight.intensity = 2.45;
+      hemiLight.intensity = 1.05;
       rainPoints.visible = false;
     }
   };
@@ -1205,6 +1318,7 @@ export function buildOpenWorldCity(
     colliders,
     minimapBuildings,
     pickups,
+    lootItems,
     interactiveZones,
     buildingZones,
     doors,

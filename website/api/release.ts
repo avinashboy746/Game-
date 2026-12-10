@@ -19,14 +19,14 @@ function getDefaultRelease(): ReleasePayload {
   const envUrl = (process.env.DARK3D_APK_URL || '').trim();
 
   return {
-    version: process.env.DARK3D_VERSION || 'v2.4.0',
-    size: process.env.DARK3D_APK_SIZE || '64.8 MB',
-    releaseDate: process.env.DARK3D_RELEASE_DATE || '2026-12-08',
-    minAndroid: process.env.DARK3D_MIN_ANDROID || 'Android 8.0+ (API 26)',
+    version: process.env.DARK3D_VERSION || 'v3.0.0',
+    size: process.env.DARK3D_APK_SIZE || '28.4 MB',
+    releaseDate: process.env.DARK3D_RELEASE_DATE || '2026-12-10',
+    minAndroid: process.env.DARK3D_MIN_ANDROID || 'Android 8.0+ · 2 GB RAM',
     apkUrl: envUrl || (hasStaticApk ? '/releases/DARK-3D.apk' : ''),
     changelog:
       process.env.DARK3D_CHANGELOG ||
-      'Realistic Indian protagonist 3D rig, multi-format GLB/FBX/OBJ loader, racing tachometer telemetry, vehicle fuel & collision smoke, and Capacitor Android Studio build target.',
+      '2GB RAM Lite Optimization + FPS Lock, Motorbikes & Superbikes, 6 Firearms with Aim/Reload, Enterable Loot Houses, Sunny Daytime City, Smartphone with 24 Cheats, and 1-Click Android App Install.',
     packageId: 'com.dark3d.openworld',
     source: envUrl ? 'env' : hasStaticApk ? 'static-file' : 'default',
   };

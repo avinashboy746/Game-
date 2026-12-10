@@ -20,7 +20,7 @@ function walk(dir) {
 
 const existing = fs.existsSync(MANIFEST_PATH)
   ? JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'))
-  : { version: 1, models: {}, extraBuildings: [], extraEnvironment: [], animations: [], textures: [] };
+  : { version: 2, models: {}, extraBuildings: [], extraEnvironment: [], animations: [], textures: [] };
 
 const allFiles = walk(PUBLIC_ASSETS).map((f) => '/' + path.relative(path.resolve(process.cwd(), 'public'), f).replaceAll(path.sep, '/'));
 
@@ -38,16 +38,20 @@ const findMatch = (folderPrefix, keywords) => {
 const slotRules = {
   player: ['/assets/models/characters/', ['player', 'protagonist', 'indian', 'hero', 'male']],
   npc: ['/assets/models/npcs/', ['citizen', 'npc', 'pedestrian']],
-  police_npc: ['/assets/models/police/', ['officer', 'cop', 'police_npc']],
   sedan: ['/assets/models/cars/', ['sedan', 'car']],
-  coupe: ['/assets/models/cars/', ['coupe', 'sport']],
+  coupe: ['/assets/models/cars/', ['coupe', 'sport_car']],
   suv: ['/assets/models/cars/', ['suv', '4x4', 'jeep']],
-  hyper: ['/assets/models/cars/', ['hyper', 'super']],
-  police_car: ['/assets/models/police/', ['cruiser', 'police', 'patrol']],
+  hyper: ['/assets/models/cars/', ['hyper', 'supercar']],
+  sport_bike: ['/assets/models/cars/', ['sport_bike', 'ninja', 'motorcycle']],
+  super_bike: ['/assets/models/cars/', ['super_bike', 'ducati', 'hayabusa']],
+  dirt_bike: ['/assets/models/cars/', ['dirt_bike', 'cross', 'scrambler']],
   tree: ['/assets/models/trees/', ['tree', 'palm']],
   weapon_sidearm: ['/assets/models/weapons/', ['pistol', 'sidearm', 'blaster']],
-  weapon_rifle: ['/assets/models/weapons/', ['rifle', 'carbine']],
+  weapon_rifle: ['/assets/models/weapons/', ['rifle', 'carbine', 'ak47']],
 };
+
+delete existing.models?.police_npc;
+delete existing.models?.police_car;
 
 for (const [slot, [prefix, keywords]] of Object.entries(slotRules)) {
   const matched = findMatch(prefix, keywords);

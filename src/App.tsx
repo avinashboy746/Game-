@@ -5,9 +5,11 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar } from '@capacitor/status-bar';
 import { GameHUD } from './components/GameHUD';
+import { InventoryModal } from './components/InventoryModal';
 import { LoadingTitleScreen } from './components/LoadingTitleScreen';
 import { MapMissionModal } from './components/MapMissionModal';
 import { PauseSettingsModal } from './components/PauseSettingsModal';
+import { PhoneModal } from './components/PhoneModal';
 import { ShopModals } from './components/ShopModals';
 import { WebsitePortalModal } from './components/WebsitePortalModal';
 import { Dark3DGameEngine } from './game/gameEngine';
@@ -23,16 +25,18 @@ import type {
   OwnedCarRecord,
   SaveData,
 } from './game/types';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { downloadDark3DProjectZip } from './utils/projectZip';
 
 const INITIAL_HUD: HudSnapshot = {
   health: 100,
   maxHealth: 100,
+  armor: 75,
+  maxArmor: 100,
   stamina: 100,
-  money: 2200,
-  wantedLevel: 0,
-  wantedCooldown: 0,
+  money: 3500,
   inVehicle: false,
+  inBike: false,
   vehicleName: '',
   speedKmh: 0,
   telemetry: {
@@ -49,13 +53,24 @@ const INITIAL_HUD: HudSnapshot = {
     engineStatus: 'OK',
     speedWarning: false,
   },
-  district: 'Central Neon Plaza',
+  district: 'Central Sunlight Plaza',
   insideBuilding: null,
   isSitting: false,
+  isCrouching: false,
+  isProne: false,
+  isFlying: false,
+  isAiming: false,
   cameraMode: 'back',
-  timeOfDay: 17.5,
   weather: 'clear',
-  equippedItemName: 'Pulse Stunner',
+  equippedWeaponId: 'pistol',
+  equippedItemName: 'Pulse Pistol',
+  weaponSlotIndex: 1,
+  weaponAmmoInClip: 12,
+  weaponClipSize: 12,
+  weaponReserveAmmo: 60,
+  isReloading: false,
+  zoomLevel: 1,
+  buildCount: 0,
   playerX: 0,
   playerZ: 16,
   playerYaw: Math.PI,
@@ -67,6 +82,13 @@ const INITIAL_HUD: HudSnapshot = {
   gpsTarget: null,
   blips: [],
   buildings: [],
+  activeCheats: {
+    superJump: false,
+    superSpeed: false,
+    moonGravity: false,
+    infiniteAmmo: false,
+    infiniteNitro: false,
+  },
 };
 
 export default function App() {
@@ -85,17 +107,20 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>({
     ...INITIAL_HUD,
     money: initialSave.money,
-    timeOfDay: initialSave.timeOfDay,
     weather: initialSave.settings.weather,
   });
 
   const [activeShopModal, setActiveShopModal] = useState<'gun_shop' | 'dealership' | 'house_storage' | null>(null);
   const [mapModalTab, setMapModalTab] = useState<'map' | 'missions' | null>(null);
+  const [showPhoneModal, setShowPhoneModal] = useState(false);
+  const [showInventoryModal, setShowInventoryModal] = useState(false);
   const [showWebsitePortal, setShowWebsitePortal] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
   const [diagnostics, setDiagnostics] = useState<AssetDiagnosticItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [downloadingZip, setDownloadingZip] = useState(false);
+
+  const { canInstall, isInstalled, promptInstall } = usePWAInstall();
 
   const phaseRef = useRef<GamePhase>('loading');
   const readyRef = useRef(false);
@@ -105,7 +130,9 @@ export default function App() {
 
   phaseRef.current = phase;
   readyRef.current = progress.ready;
-  overlayOpenRef.current = Boolean(activeShopModal || mapModalTab || showWebsitePortal);
+  overlayOpenRef.current = Boolean(
+    activeShopModal || mapModalTab || showWebsitePortal || showPhoneModal || showInventoryModal,
+  );
   hapticsRef.current = settings.hapticsEnabled;
   inVehicleRef.current = hud.inVehicle;
 
@@ -159,35 +186,71 @@ export default function App() {
     engine.setSprint(keys.has('ShiftLeft') || keys.has('ShiftRight') || mobileSprint.current);
   }, []);
 
+  const handleInstallPwa = useCallback(async () => {
+    const res = await promptInstall();
+    if (res === 'accepted') {
+      pushNotification('DARK 3D Installed to Home Screen!', 'money');
+    } else if (res === 'unavailable') {
+      pushNotification('Use browser menu -> Add to Home screen / Install App', 'info');
+    }
+  }, [promptInstall, pushNotification]);
+
+  const handleBackAction = useCallback(() => {
+    if (showWebsitePortal) {
+      setShowWebsitePortal(false);
+      return;
+    }
+    if (showPhoneModal) {
+      setShowPhoneModal(false);
+      return;
+    }
+    if (showInventoryModal) {
+      setShowInventoryModal(false);
+      return;
+    }
+    if (activeShopModal) {
+      setActiveShopModal(null);
+      return;
+    }
+    if (mapModalTab) {
+      setMapModalTab(null);
+      return;
+    }
+    if (editingLayout) {
+      setEditingLayout(false);
+      return;
+    }
+    if (phaseRef.current === 'playing') {
+      if (inVehicleRef.current) {
+        engineRef.current?.exitVehicleAction();
+        return;
+      }
+      engineRef.current?.setPhase('paused');
+      setPhase('paused');
+      return;
+    }
+    if (phaseRef.current === 'paused') {
+      engineRef.current?.setPhase('playing');
+      setPhase('playing');
+    }
+  }, [activeShopModal, editingLayout, mapModalTab, showInventoryModal, showPhoneModal, showWebsitePortal]);
+
   // Native Android Fullscreen StatusBar & Splash initialization
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     StatusBar.hide().catch(() => {});
     const subPromise = CapApp.addListener('backButton', () => {
-      if (showWebsitePortal) {
-        setShowWebsitePortal(false);
-        return;
-      }
-      if (activeShopModal) {
-        setActiveShopModal(null);
-        return;
-      }
-      if (mapModalTab) {
-        setMapModalTab(null);
-        return;
-      }
-      if (editingLayout) {
-        setEditingLayout(false);
-        return;
-      }
-      if (phaseRef.current === 'playing') {
-        engineRef.current?.setPhase('paused');
-        setPhase('paused');
-        return;
-      }
-      if (phaseRef.current === 'paused') {
-        engineRef.current?.setPhase('playing');
-        setPhase('playing');
+      if (
+        showWebsitePortal ||
+        showPhoneModal ||
+        showInventoryModal ||
+        activeShopModal ||
+        mapModalTab ||
+        editingLayout ||
+        phaseRef.current === 'playing' ||
+        phaseRef.current === 'paused'
+      ) {
+        handleBackAction();
         return;
       }
       CapApp.minimizeApp().catch(() => {});
@@ -196,7 +259,7 @@ export default function App() {
     return () => {
       subPromise.then((h) => h.remove()).catch(() => {});
     };
-  }, [activeShopModal, editingLayout, mapModalTab, showWebsitePortal]);
+  }, [activeShopModal, editingLayout, handleBackAction, mapModalTab, showInventoryModal, showPhoneModal, showWebsitePortal]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -285,6 +348,7 @@ export default function App() {
       const next: GameSettings = {
         ...prev,
         hudLayout: 'default',
+        buttonScale: 1.0,
         buttonOffsets: { ...DEFAULT_BUTTON_OFFSETS },
       };
       engineRef.current?.applySettings(next);
@@ -307,10 +371,11 @@ export default function App() {
     try {
       const buffers = engineRef.current?.getGlbBuffers() ?? null;
       await downloadDark3DProjectZip(buffers);
+      pushNotification('Mobile Game Bundle Downloaded!', 'money');
     } finally {
       setDownloadingZip(false);
     }
-  }, [downloadingZip]);
+  }, [downloadingZip, pushNotification]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -321,24 +386,7 @@ export default function App() {
       }
 
       if (e.code === 'Escape') {
-        if (showWebsitePortal) {
-          setShowWebsitePortal(false);
-          return;
-        }
-        if (activeShopModal) {
-          setActiveShopModal(null);
-          return;
-        }
-        if (mapModalTab) {
-          setMapModalTab(null);
-          return;
-        }
-        if (editingLayout) {
-          setEditingLayout(false);
-          return;
-        }
-        if (phaseRef.current === 'playing') handlePause();
-        else if (phaseRef.current === 'paused') handleResume();
+        handleBackAction();
         return;
       }
 
@@ -362,15 +410,40 @@ export default function App() {
         if (e.code === 'KeyJ') {
           engineRef.current?.triggerAction();
         }
+        if (e.code === 'KeyR') {
+          engineRef.current?.reloadWeapon();
+        }
+        if (e.code === 'KeyQ') {
+          engineRef.current?.triggerMeleeAttack();
+        }
         if (e.code === 'KeyC') {
+          engineRef.current?.toggleCrouch();
+        }
+        if (e.code === 'KeyZ') {
+          engineRef.current?.toggleProne();
+        }
+        if (e.code === 'KeyV') {
           engineRef.current?.cycleCameraMode();
         }
         if (e.code === 'KeyM') {
           setMapModalTab('map');
         }
+        if (e.code === 'KeyP') {
+          setShowPhoneModal(true);
+        }
+        if (e.code === 'KeyI' || e.code === 'Tab') {
+          e.preventDefault();
+          setShowInventoryModal(true);
+        }
         if (e.code === 'KeyH') {
           engineRef.current?.triggerHorn();
         }
+        if (e.code === 'Digit1') engineRef.current?.selectWeaponSlot(0);
+        if (e.code === 'Digit2') engineRef.current?.selectWeaponSlot(1);
+        if (e.code === 'Digit3') engineRef.current?.selectWeaponSlot(2);
+        if (e.code === 'Digit4') engineRef.current?.selectWeaponSlot(3);
+        if (e.code === 'Digit5') engineRef.current?.selectWeaponSlot(4);
+        if (e.code === 'Digit6') engineRef.current?.selectWeaponSlot(5);
       }
       keysHeld.current.add(e.code);
       syncMovementToEngine();
@@ -408,10 +481,10 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [activeShopModal, editingLayout, handlePause, handlePlay, handleResume, mapModalTab, showWebsitePortal, syncMovementToEngine]);
+  }, [handleBackAction, handlePlay, showWebsitePortal, syncMovementToEngine]);
 
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (phase !== 'playing' || activeShopModal || mapModalTab || showWebsitePortal || editingLayout) return;
+    if (phase !== 'playing' || overlayOpenRef.current || editingLayout) return;
     dragPointerId.current = e.pointerId;
     lastPointer.current = { x: e.clientX, y: e.clientY };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -439,10 +512,6 @@ export default function App() {
     [syncMovementToEngine],
   );
 
-  const handleCamStick = useCallback((cx: number, cy: number) => {
-    engineRef.current?.setCamStickInput(cx, cy);
-  }, []);
-
   const handleSteerButton = useCallback((dir: number) => {
     engineRef.current?.setSteerButton(dir);
   }, []);
@@ -469,7 +538,7 @@ export default function App() {
   );
 
   return (
-    <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#07090f]">
+    <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#1e3a5f]">
       {/* Isolated WebGL Canvas Container */}
       <div
         ref={mountRef}
@@ -486,6 +555,8 @@ export default function App() {
           progress={progress}
           muted={settings.muted}
           downloadingZip={downloadingZip}
+          canInstallPwa={canInstall}
+          onInstallPwa={handleInstallPwa}
           onToggleMute={handleToggleMute}
           onPlay={handlePlay}
           onDownloadZip={handleDownloadZip}
@@ -497,26 +568,30 @@ export default function App() {
       {phase === 'playing' && (
         <GameHUD
           hud={hud}
-          muted={settings.muted}
+          ownedWeapons={saveData.ownedItems}
           buttonScale={settings.buttonScale}
           hudOpacity={settings.hudOpacity}
           hudLayout={settings.hudLayout}
+          showDirectionPad={settings.showDirectionPad}
           buttonOffsets={settings.buttonOffsets}
           editingLayout={editingLayout}
           notifications={notifications}
-          onToggleMute={handleToggleMute}
           onPause={handlePause}
+          onBack={handleBackAction}
           onOpenMap={(tab) => setMapModalTab(tab)}
-          onCycleCamera={() => engineRef.current?.cycleCameraMode()}
+          onOpenPhone={() => setShowPhoneModal(true)}
           onMove={handleMobileMove}
           onSteerButton={handleSteerButton}
-          onCamStick={handleCamStick}
           onSprintChange={handleMobileSprint}
           onJump={() => engineRef.current?.triggerJump()}
-          onAction={() => engineRef.current?.triggerAction()}
+          onShoot={() => engineRef.current?.triggerAction()}
+          onMeleeAttack={() => engineRef.current?.triggerMeleeAttack()}
+          onReload={() => engineRef.current?.reloadWeapon()}
+          onAimChange={(active) => engineRef.current?.setAiming(active)}
           onInteract={() => engineRef.current?.triggerInteract()}
+          onExitVehicle={() => engineRef.current?.exitVehicleAction()}
+          onSelectWeaponSlot={(idx) => engineRef.current?.selectWeaponSlot(idx)}
           onDrivingControls={handleDrivingControls}
-          onHorn={() => engineRef.current?.triggerHorn()}
           onHaptic={triggerHaptic}
           onUpdateOffsets={handleUpdateOffsets}
           onResetOffsets={handleResetOffsets}
@@ -562,15 +637,42 @@ export default function App() {
         />
       )}
 
-      {/* Pause & Settings Modal */}
+      {/* Android Smartphone UI (Dialer, Contacts, Dispatch, 24 Cheats) */}
+      {phase === 'playing' && showPhoneModal && (
+        <PhoneModal
+          money={hud.money}
+          activeCheats={hud.activeCheats}
+          onClose={() => setShowPhoneModal(false)}
+          onExecuteCheat={(code) =>
+            engineRef.current?.executeCheatCode(code) ?? { ok: false, title: 'Offline' }
+          }
+          onCallContact={(id) =>
+            engineRef.current?.callPhoneContact(id) ?? { line: 'No signal.' }
+          }
+          onSummonVehicle={(preferBike) =>
+            engineRef.current?.summonVehicleByType(preferBike)
+          }
+          onOpenMapTab={(tab) => setMapModalTab(tab)}
+        />
+      )}
+
+      {/* Player Weapons Inventory Modal */}
+      {phase === 'playing' && showInventoryModal && (
+        <InventoryModal
+          saveData={saveData}
+          onClose={() => setShowInventoryModal(false)}
+          onSelectSlot={(idx) => engineRef.current?.selectWeaponSlot(idx)}
+          onDropWeapon={() => engineRef.current?.dropEquippedWeapon()}
+        />
+      )}
+
+      {/* Pause & Smooth Settings Modal */}
       {phase === 'paused' && (
         <PauseSettingsModal
           settings={settings}
-          timeOfDay={hud.timeOfDay}
           downloadingZip={downloadingZip}
           diagnostics={diagnostics}
           onUpdateSettings={handleUpdateSettings}
-          onSetTimeOfDay={(h) => engineRef.current?.setTimeOfDay(h)}
           onStartEditHudLayout={() => {
             setEditingLayout(true);
             handleResume();
@@ -583,14 +685,22 @@ export default function App() {
           }}
           onResetSave={handleResetSave}
           onDownloadZip={handleDownloadZip}
+          onOpenInventory={() => {
+            handleResume();
+            setShowInventoryModal(true);
+          }}
         />
       )}
 
-      {/* Official Website & APK Dashboard Portal */}
+      {/* Official Website, Downloads & 24 Cheat Codes Portal */}
       {showWebsitePortal && (
         <WebsitePortalModal
           onClose={() => setShowWebsitePortal(false)}
           onPlayGame={handlePlay}
+          onDownloadBundle={handleDownloadZip}
+          canInstallPwa={canInstall}
+          isPwaInstalled={isInstalled}
+          onInstallPwa={handleInstallPwa}
         />
       )}
     </div>

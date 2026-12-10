@@ -24,9 +24,9 @@ const STANDALONE_INDEX_HTML = `<!DOCTYPE html>
   <!-- Loading / Title Screen -->
   <div id="title-screen" class="overlay-screen">
     <div class="title-card">
-      <div class="brand-badge">OPEN WORLD 3D</div>
+      <div class="brand-badge">SUNLIGHT OPEN WORLD 3D</div>
       <h1 class="logo-text">DARK <span>3D</span></h1>
-      <p class="subtitle">Obsidian District · Explore · Drive · Interact</p>
+      <p class="subtitle">Bright Daytime City · Bikes &amp; Cars · 2GB RAM Friendly</p>
 
       <div id="loading-box">
         <div class="progress-track">
@@ -40,7 +40,7 @@ const STANDALONE_INDEX_HTML = `<!DOCTYPE html>
       </div>
 
       <button id="btn-title-mute" class="btn-secondary">Music: ON</button>
-      <p class="hint-line">Left Stick / WASD Move · Drag Screen Look · Jump · Enter Vehicles</p>
+      <p class="hint-line">Left Stick / WASD Move · Drag Screen Look · Jump · Enter Cars &amp; Bikes</p>
     </div>
   </div>
 
@@ -52,7 +52,7 @@ const STANDALONE_INDEX_HTML = `<!DOCTYPE html>
         <div class="bar-track"><div id="hp-bar" class="bar-fill"></div></div>
         <span id="hp-val" class="val">100</span>
       </div>
-      <div id="district-label" class="district-tag">Central Neon Plaza</div>
+      <div id="district-label" class="district-tag">Central Sunlight Plaza</div>
       <div id="speed-tag" class="speed-tag hidden">0 KM/H</div>
     </div>
 
@@ -104,7 +104,7 @@ const STANDALONE_INDEX_HTML = `<!DOCTYPE html>
         <select id="select-quality">
           <option value="high">High</option>
           <option value="medium" selected>Medium (Android)</option>
-          <option value="low">Low (Battery)</option>
+          <option value="low">Low (2GB RAM Mode)</option>
         </select>
       </div>
       <div class="modal-actions">
@@ -278,26 +278,26 @@ const pauseModal = document.getElementById('pause-modal');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMappingExposure = 1.25;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 viewport.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0c1120);
-scene.fog = new THREE.FogExp2(0x171b2e, 0.0042);
+scene.background = new THREE.Color(0x60a5fa);
+scene.fog = new THREE.FogExp2(0xbfdbfe, 0.0026);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.15, 500);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 pmrem.dispose();
 
-// Lighting
-scene.add(new THREE.HemisphereLight(0x6488cc, 0x1e1b24, 0.85));
-const sun = new THREE.DirectionalLight(0xffcf99, 2.0);
-sun.position.set(80, 55, -90);
+// Sunny Daytime Lighting
+scene.add(new THREE.HemisphereLight(0x93c5fd, 0x3b4d2b, 1.05));
+const sun = new THREE.DirectionalLight(0xfffcf5, 2.35);
+sun.position.set(80, 110, -70);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
@@ -305,7 +305,7 @@ scene.add(sun);
 // Ground & City Grid
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(500, 500),
-  new THREE.MeshStandardMaterial({ color: 0x151b26, roughness: 0.9 })
+  new THREE.MeshStandardMaterial({ color: 0x3f4752, roughness: 0.9 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
@@ -314,8 +314,8 @@ scene.add(ground);
 const colliders = [];
 const blocks = [-96, -48, 0, 48, 96];
 const blockGeo = new THREE.BoxGeometry(36, 0.14, 36);
-const blockMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
-const bMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
+const blockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
+const bMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.4 });
 
 for (const bx of blocks) {
   for (const bz of blocks) {
@@ -366,7 +366,9 @@ const modelPaths = {
   coupe: 'assets/models/coupe.glb',
   suv: 'assets/models/suv.glb',
   hyper: 'assets/models/hyper.glb',
-  police: 'assets/models/police.glb',
+  sport_bike: 'assets/models/sport_bike.glb',
+  super_bike: 'assets/models/super_bike.glb',
+  dirt_bike: 'assets/models/dirt_bike.glb',
   npc: 'assets/models/npc.glb',
   tree: 'assets/models/tree.glb',
 };
@@ -402,11 +404,12 @@ async function boot() {
   playerMixer = new THREE.AnimationMixer(playerGroup);
   if (models.player.animations[0]) playerMixer.clipAction(models.player.animations[0]).play();
 
-  // Spawn Vehicles
+  // Spawn Cars & Bikes
   [
     { k: 'coupe', x: -18, z: 10, name: 'Spectre GT' },
     { k: 'sedan', x: 20, z: -12, name: 'Obsidian Sedan' },
-    { k: 'suv', x: -6, z: -20, name: 'Titan 4x4' },
+    { k: 'super_bike', x: -6, z: -16, name: 'Ninja Superbike V4' },
+    { k: 'sport_bike', x: 10, z: 14, name: 'Street Sport R1' },
   ].forEach((v) => {
     const g = models[v.k].scene.clone(true);
     g.position.set(v.x, 0.02, v.z);
@@ -553,7 +556,6 @@ function animate() {
       playerMixer?.update(dt);
     }
 
-    // Nearby car prompt
     const nearCar = vehicles.find((v) => Math.hypot(v.x - playerPos.x, v.z - playerPos.z) < 4);
     const btnInt = document.getElementById('btn-interact');
     if (activeCar || nearCar) {
@@ -563,7 +565,6 @@ function animate() {
       btnInt.classList.add('hidden');
     }
 
-    // Follow Camera
     const dist = activeCar ? 7.5 : 6;
     camera.position.set(
       playerPos.x + Math.sin(camYaw) * Math.cos(camPitch) * dist,
@@ -572,11 +573,10 @@ function animate() {
     );
     camera.lookAt(playerPos.x, playerPos.y + 1.4, playerPos.z);
 
-    // Minimap
     mmCtx.clearRect(0, 0, 120, 120);
-    mmCtx.fillStyle = '#0b1120';
+    mmCtx.fillStyle = '#7cb342';
     mmCtx.fillRect(0, 0, 120, 120);
-    mmCtx.fillStyle = '#38bdf8';
+    mmCtx.fillStyle = '#ffffff';
     mmCtx.beginPath();
     mmCtx.arc(60, 60, 4, 0, Math.PI * 2);
     mmCtx.fill();
@@ -593,15 +593,15 @@ window.addEventListener('resize', () => {
 });
 `;
 
-const STANDALONE_README = `# DARK 3D (v2.4.0) — Open World 3D Mobile Game
+const STANDALONE_README = `# DARK 3D (v3.0.0) — Open World 3D Mobile Game
 
-A playable Android-friendly 3D open-world game built with HTML5, CSS3, JavaScript, Three.js, and binary GLTF/GLB assets.
+A playable Android-friendly 3D open-world game built with HTML5, CSS3, JavaScript, Three.js, and binary GLTF/GLB assets (optimized for 2GB RAM Android devices).
 
 ## Project Structure
 - \`index.html\` — Game shell, loading screen, mobile HUD, and pause/settings menu
 - \`css/style.css\` — Responsive mobile-first styles
-- \`js/main.js\` — Three.js WebGL engine, GLTFLoader asset pipeline, vehicle physics, AI NPCs, and Web Audio synthesizer
-- \`assets/models/*.glb\` — Exported 3D GLB models (\`player.glb\`, \`sedan.glb\`, \`coupe.glb\`, \`suv.glb\`, \`hyper.glb\`, \`police.glb\`, \`npc.glb\`, \`police_npc.glb\`, \`tree.glb\`)
+- \`js/main.js\` — Three.js WebGL engine, GLTFLoader asset pipeline, bikes & cars, AI NPCs, and Web Audio synthesizer
+- \`assets/models/*.glb\` — Exported 3D GLB models (\`player.glb\`, \`sedan.glb\`, \`coupe.glb\`, \`suv.glb\`, \`hyper.glb\`, \`sport_bike.glb\`, \`super_bike.glb\`, \`dirt_bike.glb\`, \`npc.glb\`, \`tree.glb\`)
 
 ## How to Run
 Serve the folder with any static HTTP server (required for ES modules & GLB fetching):
@@ -635,7 +635,7 @@ export async function downloadDark3DProjectZip(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'DARK-3D-v2.4.0-Project.zip';
+  a.download = 'DARK-3D-v3.0.0-Project.zip';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
