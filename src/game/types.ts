@@ -97,7 +97,7 @@ export interface AABBCollider {
 export interface MinimapBlip {
   x: number;
   z: number;
-  kind: 'car' | 'bike' | 'npc' | 'pickup' | 'loot' | 'gps';
+  kind: 'car' | 'bike' | 'npc' | 'pickup' | 'loot' | 'gps' | 'remote_player';
   yaw?: number;
 }
 

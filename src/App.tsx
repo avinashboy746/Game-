@@ -27,6 +27,15 @@ import type {
 } from './game/types';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { downloadDark3DProjectZip } from './utils/projectZip';
+import { MultiplayerController } from '../multiplayer/multiplayer.js';
+import { parseInviteFromUrl, loadSavedWorlds } from '../multiplayer/roomManager.js';
+import {
+  buildShareInviteUrl,
+  copyText,
+  MultiplayerMenuModal,
+  MultiplayerTopRightBar,
+  MultiplayerWorldPanels,
+} from '../multiplayer/multiplayerUI.js';
 
 const INITIAL_HUD: HudSnapshot = {
   health: 100,
@@ -120,6 +129,32 @@ export default function App() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [downloadingZip, setDownloadingZip] = useState(false);
 
+  const [mpInvitePrefill] = useState<{ worldId: string; inviteToken: string } | null>(() =>
+    parseInviteFromUrl(),
+  );
+  const [showMpMenu, setShowMpMenu] = useState(false);
+  const [showMpPlayersPanel, setShowMpPlayersPanel] = useState(false);
+  const mpControllerRef = useRef<MultiplayerController | null>(null);
+  const [mpState, setMpState] = useState(() => ({
+    active: false,
+    worldId: '',
+    worldName: '',
+    inviteToken: '',
+    ownerId: '',
+    selfId: '',
+    selfName: '',
+    isHost: false,
+    maxPlayers: 8,
+    players: [] as Array<any>,
+    playerCount: 0,
+    connectionStatus: 'disconnected',
+    latencyMs: 0,
+    chatMessages: [] as Array<any>,
+    chatUnread: 0,
+    chatOpen: false,
+    savedWorlds: loadSavedWorlds(),
+  }));
+
   const { canInstall, isInstalled, promptInstall } = usePWAInstall();
 
   const phaseRef = useRef<GamePhase>('loading');
@@ -131,7 +166,14 @@ export default function App() {
   phaseRef.current = phase;
   readyRef.current = progress.ready;
   overlayOpenRef.current = Boolean(
-    activeShopModal || mapModalTab || showWebsitePortal || showPhoneModal || showInventoryModal,
+    activeShopModal ||
+      mapModalTab ||
+      showWebsitePortal ||
+      showPhoneModal ||
+      showInventoryModal ||
+      showMpMenu ||
+      showMpPlayersPanel ||
+      mpState.chatOpen,
   );
   hapticsRef.current = settings.hapticsEnabled;
   inVehicleRef.current = hud.inVehicle;
@@ -196,6 +238,18 @@ export default function App() {
   }, [promptInstall, pushNotification]);
 
   const handleBackAction = useCallback(() => {
+    if (showMpMenu) {
+      setShowMpMenu(false);
+      return;
+    }
+    if (showMpPlayersPanel) {
+      setShowMpPlayersPanel(false);
+      return;
+    }
+    if (mpState.chatOpen) {
+      mpControllerRef.current?.setChatOpen(false);
+      return;
+    }
     if (showWebsitePortal) {
       setShowWebsitePortal(false);
       return;
@@ -233,7 +287,17 @@ export default function App() {
       engineRef.current?.setPhase('playing');
       setPhase('playing');
     }
-  }, [activeShopModal, editingLayout, mapModalTab, showInventoryModal, showPhoneModal, showWebsitePortal]);
+  }, [
+    activeShopModal,
+    editingLayout,
+    mapModalTab,
+    mpState.chatOpen,
+    showInventoryModal,
+    showMpMenu,
+    showMpPlayersPanel,
+    showPhoneModal,
+    showWebsitePortal,
+  ]);
 
   // Native Android Fullscreen StatusBar & Splash initialization
   useEffect(() => {
@@ -241,6 +305,9 @@ export default function App() {
     StatusBar.hide().catch(() => {});
     const subPromise = CapApp.addListener('backButton', () => {
       if (
+        showMpMenu ||
+        showMpPlayersPanel ||
+        mpState.chatOpen ||
         showWebsitePortal ||
         showPhoneModal ||
         showInventoryModal ||
@@ -259,9 +326,26 @@ export default function App() {
     return () => {
       subPromise.then((h) => h.remove()).catch(() => {});
     };
-  }, [activeShopModal, editingLayout, handleBackAction, mapModalTab, showInventoryModal, showPhoneModal, showWebsitePortal]);
+  }, [activeShopModal, editingLayout, handleBackAction, mapModalTab, mpState.chatOpen, showInventoryModal, showMpMenu, showMpPlayersPanel, showPhoneModal, showWebsitePortal]);
 
   useEffect(() => {
+    const mp = new MultiplayerController({
+      onStateChange: (nextState: any) => setMpState(nextState),
+      onNotify: pushNotification,
+      onSnapshotReady: (snapshot: any) => {
+        engineRef.current?.syncMultiplayerVehicles(snapshot?.vehicles || []);
+      },
+      onKicked: (reason: string) => {
+        setShowMpPlayersPanel(false);
+        engineRef.current?.setMultiplayerMode(false);
+        engineRef.current?.setPhase('title');
+        setPhase('title');
+        pushNotification(reason || 'Removed from world.', 'warn');
+      },
+    });
+    mpControllerRef.current = mp;
+    setMpState(mp.getUiState());
+
     const container = mountRef.current;
     if (!container) return;
 
@@ -271,6 +355,9 @@ export default function App() {
         if (p.ready && phaseRef.current === 'loading') {
           setPhase('title');
           setDiagnostics(engine.getAssetDiagnostics());
+          if (mpInvitePrefill?.worldId) {
+            setShowMpMenu(true);
+          }
           if (Capacitor.isNativePlatform()) {
             SplashScreen.hide().catch(() => {});
           }
@@ -289,17 +376,89 @@ export default function App() {
     engineRef.current = engine;
 
     return () => {
+      mp.leaveWorld({ skipApi: true }).catch(() => {});
       engine.dispose();
       engineRef.current = null;
     };
-  }, [initialSave, pushNotification, syncMovementToEngine, triggerHaptic]);
+  }, [initialSave, mpInvitePrefill, pushNotification, syncMovementToEngine, triggerHaptic]);
 
   const handlePlay = useCallback(() => {
     if (!readyRef.current) return;
     setShowWebsitePortal(false);
+    setShowMpMenu(false);
+    if (mpControllerRef.current?.active) {
+      mpControllerRef.current.leaveWorld().catch(() => {});
+    }
+    engineRef.current?.setMultiplayerMode(false);
     engineRef.current?.setPhase('playing');
     setPhase('playing');
   }, []);
+
+  const enterMultiplayerWorld = useCallback(
+    (nextState: any) => {
+      const mp = mpControllerRef.current;
+      if (!mp || !engineRef.current) return;
+      engineRef.current.setMultiplayerMode(true, mp, {
+        selfId: nextState.selfId,
+        players: nextState.players,
+        vehicles: mp.serverVehiclesSnapshot,
+      });
+      setShowMpMenu(false);
+      setShowWebsitePortal(false);
+      engineRef.current.setPhase('playing');
+      setPhase('playing');
+      pushNotification(`Joined Online World ${nextState.worldId}`, 'money');
+    },
+    [pushNotification],
+  );
+
+  const handleCreateWorld = useCallback(
+    async (opts: { hostName: string; worldName: string; maxPlayers: number }) => {
+      const mp = mpControllerRef.current;
+      if (!mp) throw new Error('Multiplayer engine not ready.');
+      const nextState = await mp.createWorld(opts);
+      enterMultiplayerWorld(nextState);
+    },
+    [enterMultiplayerWorld],
+  );
+
+  const handleJoinWorld = useCallback(
+    async (opts: {
+      worldId: string;
+      playerName: string;
+      inviteToken?: string;
+      existingPlayerId?: string;
+      existingPlayerToken?: string;
+    }) => {
+      const mp = mpControllerRef.current;
+      if (!mp) throw new Error('Multiplayer engine not ready.');
+      const nextState = await mp.joinWorld(opts);
+      enterMultiplayerWorld(nextState);
+    },
+    [enterMultiplayerWorld],
+  );
+
+  const handleLeaveMultiplayer = useCallback(async () => {
+    setShowMpPlayersPanel(false);
+    await mpControllerRef.current?.leaveWorld();
+    engineRef.current?.setMultiplayerMode(false);
+    engineRef.current?.setPhase('title');
+    setPhase('title');
+    pushNotification('Left Multiplayer World', 'info');
+  }, [pushNotification]);
+
+  const handleCopyWorldId = useCallback(async () => {
+    if (!mpState.worldId) return;
+    await copyText(mpState.worldId);
+    pushNotification(`Copied World ID: ${mpState.worldId}`, 'info');
+  }, [mpState.worldId, pushNotification]);
+
+  const handleCopyInvite = useCallback(async () => {
+    if (!mpState.worldId) return;
+    const link = buildShareInviteUrl(mpState.worldId, mpState.inviteToken);
+    await copyText(link);
+    pushNotification('Copied Invite Link!', 'money');
+  }, [mpState.inviteToken, mpState.worldId, pushNotification]);
 
   const handlePause = useCallback(() => {
     keysHeld.current.clear();
@@ -379,7 +538,13 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (phaseRef.current === 'title' && readyRef.current && !showWebsitePortal && (e.code === 'Enter' || e.code === 'Space')) {
+      if (
+        phaseRef.current === 'title' &&
+        readyRef.current &&
+        !showWebsitePortal &&
+        !showMpMenu &&
+        (e.code === 'Enter' || e.code === 'Space')
+      ) {
         e.preventDefault();
         handlePlay();
         return;
@@ -481,7 +646,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [handleBackAction, handlePlay, showWebsitePortal, syncMovementToEngine]);
+  }, [handleBackAction, handlePlay, showMpMenu, showWebsitePortal, syncMovementToEngine]);
 
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (phase !== 'playing' || overlayOpenRef.current || editingLayout) return;
@@ -559,8 +724,24 @@ export default function App() {
           onInstallPwa={handleInstallPwa}
           onToggleMute={handleToggleMute}
           onPlay={handlePlay}
+          onMultiplayer={() => setShowMpMenu(true)}
           onDownloadZip={handleDownloadZip}
           onOpenWebsite={() => setShowWebsitePortal(true)}
+        />
+      )}
+
+      {/* Multiplayer Lobby & Room Menu */}
+      {showMpMenu && (
+        <MultiplayerMenuModal
+          initialView={mpInvitePrefill?.worldId ? 'join' : 'menu'}
+          prefillWorldId={mpInvitePrefill?.worldId || ''}
+          prefillToken={mpInvitePrefill?.inviteToken || ''}
+          savedWorlds={mpState.savedWorlds}
+          onClose={() => setShowMpMenu(false)}
+          onCreateWorld={handleCreateWorld}
+          onJoinWorld={handleJoinWorld}
+          onDeleteSavedWorld={(id: string) => mpControllerRef.current?.deleteSavedWorld(id)}
+          onNotify={pushNotification}
         />
       )}
 
@@ -576,6 +757,18 @@ export default function App() {
           buttonOffsets={settings.buttonOffsets}
           editingLayout={editingLayout}
           notifications={notifications}
+          topRightAddon={
+            mpState.active ? (
+              <MultiplayerTopRightBar
+                mpState={mpState}
+                onCopyId={handleCopyWorldId}
+                onCopyInvite={handleCopyInvite}
+                onTogglePlayers={() => setShowMpPlayersPanel((prev) => !prev)}
+                onToggleChat={() => mpControllerRef.current?.setChatOpen(!mpState.chatOpen)}
+                onLeaveWorld={handleLeaveMultiplayer}
+              />
+            ) : null
+          }
           onPause={handlePause}
           onBack={handleBackAction}
           onOpenMap={(tab) => setMapModalTab(tab)}
@@ -599,6 +792,24 @@ export default function App() {
             setEditingLayout(false);
             pushNotification('Mobile Control Layout Saved', 'info');
           }}
+        />
+      )}
+
+      {/* Multiplayer Player List, Owner Room Controls & Chat Drawer */}
+      {phase === 'playing' && mpState.active && (
+        <MultiplayerWorldPanels
+          mpState={mpState}
+          showPlayersPanel={showMpPlayersPanel}
+          onClosePlayersPanel={() => setShowMpPlayersPanel(false)}
+          onCloseChat={() => mpControllerRef.current?.setChatOpen(false)}
+          onSendChat={(text: string) =>
+            mpControllerRef.current?.sendChatMessage(text) ?? Promise.resolve({ ok: false })
+          }
+          onKickPlayer={(id: string) => mpControllerRef.current?.kickPlayer(id)}
+          onUpdateMaxPlayers={(max: number) => mpControllerRef.current?.updateMaxPlayers(max)}
+          onCopyId={handleCopyWorldId}
+          onCopyInvite={handleCopyInvite}
+          onLeaveWorld={handleLeaveMultiplayer}
         />
       )}
 

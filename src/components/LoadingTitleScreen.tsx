@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Globe, Play, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { Download, Globe, Play, Smartphone, Users, Volume2, VolumeX } from 'lucide-react';
 import type { LoadingProgress } from '../game/types';
 
 interface LoadingTitleScreenProps {
@@ -10,6 +10,7 @@ interface LoadingTitleScreenProps {
   onInstallPwa: () => void;
   onToggleMute: () => void;
   onPlay: () => void;
+  onMultiplayer: () => void;
   onDownloadZip: () => void;
   onOpenWebsite: () => void;
 }
@@ -22,6 +23,7 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
   onInstallPwa,
   onToggleMute,
   onPlay,
+  onMultiplayer,
   onDownloadZip,
   onOpenWebsite,
 }) => {
@@ -170,6 +172,14 @@ export const LoadingTitleScreen: React.FC<LoadingTitleScreenProps> = ({
             >
               <Play className="h-5 w-5 fill-white" />
               <span>PLAY</span>
+            </button>
+            <button
+              type="button"
+              onClick={onMultiplayer}
+              className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-red-500/60 bg-[#101420]/95 px-8 py-3.5 text-base font-black tracking-[0.15em] text-white shadow-[0_10px_28px_rgba(0,0,0,0.5)] transition-all hover:border-red-400 hover:bg-[#171d2e] active:scale-95"
+            >
+              <Users className="h-5 w-5 text-red-400" />
+              <span>MULTIPLAYER</span>
             </button>
           </div>
         )}

@@ -66,6 +66,7 @@ interface GameHUDProps {
   onUpdateOffsets: (patch: Partial<HudButtonOffsets>) => void;
   onResetOffsets: () => void;
   onFinishEditLayout: () => void;
+  topRightAddon?: React.ReactNode;
 }
 
 const WeaponSilhouetteSvg: React.FC<{ id: WeaponId }> = ({ id }) => {
@@ -220,6 +221,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onUpdateOffsets,
   onResetOffsets,
   onFinishEditLayout,
+  topRightAddon,
 }) => {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const joyZoneRef = useRef<HTMLDivElement | null>(null);
@@ -341,6 +343,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         ctx.beginPath();
         ctx.arc(blip.x * scale, blip.z * scale, 3, 0, Math.PI * 2);
         ctx.fill();
+      } else if (blip.kind === 'remote_player') {
+        ctx.fillStyle = '#38bdf8';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(blip.x * scale, blip.z * scale, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       } else {
         ctx.fillStyle = '#e2e8f0';
         ctx.beginPath();
@@ -558,11 +568,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         ))}
       </div>
 
-      {/* TOP-RIGHT: Money, HP/Armor + Square Mini-Map, and Phone + Weapon Strip right beneath the Map */}
+      {/* TOP-RIGHT: Optional Multiplayer World Bar + Money, HP/Armor + Square Mini-Map */}
       <div
         style={{ right: `${presetInset}px`, top: `${presetInset}px` }}
         className="absolute flex flex-col items-end gap-2"
       >
+        {topRightAddon}
         <div className="flex items-start gap-2.5">
           {/* Money + Red HP Bar + Blue Armor Bar */}
           <div className="flex flex-col items-end gap-1 pt-0.5">

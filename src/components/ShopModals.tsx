@@ -377,13 +377,13 @@ export const ShopModals: React.FC<ShopModalsProps> = ({
                     No gear owned yet. Visit the Tactical Armory to purchase equipment!
                   </p>
                 ) : (
-                  saveData.ownedItems.map((itemId) => {
+                  saveData.ownedItems.map((itemId, idx) => {
                     const spec = WEAPON_CATALOG.find((w) => w.id === itemId);
                     if (!spec) return null;
                     const inLocker = saveData.houseStorageItems.includes(itemId);
                     return (
                       <div
-                        key={itemId}
+                        key={`${itemId}-${idx}`}
                         className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3"
                       >
                         <div className="flex items-center gap-2.5">

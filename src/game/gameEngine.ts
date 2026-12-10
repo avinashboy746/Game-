@@ -230,6 +230,34 @@ function getDistrictName(x: number, z: number): string {
   return 'Eastwood Boulevard';
 }
 
+export interface MultiplayerEngineBridge {
+  active: boolean;
+  selfId: string;
+  attachScene(scene: THREE.Scene, assets: unknown, textures: unknown): void;
+  requestEnterVehicle(vehicleId: string): Promise<{ ok: boolean; error?: string }>;
+  notifyExitVehicle(dropPos: { x: number; y: number; z: number }): void;
+  leaveWorld(opts?: { skipApi?: boolean }): Promise<void>;
+  getUiState(): { players: Array<{ id: string; x: number; z: number; connected?: boolean }> };
+  vehicleSync: {
+    isVehicleOccupiedByOther(vehicleId: string, selfId: string): boolean;
+    getOccupiedLabel(vehicleId: string): string | null;
+  };
+  playerSync: {
+    remotePlayers: Map<string, { x: number; z: number }>;
+  };
+  updateFrame(
+    dt: number,
+    state: {
+      vehicles: unknown[];
+      currentVehicle: unknown;
+      playerPos: { x: number; y: number; z: number };
+      playerYaw: number;
+      activePlayerAnim: string;
+      brakingNow: boolean;
+    },
+  ): void;
+}
+
 export class Dark3DGameEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -339,6 +367,9 @@ export class Dark3DGameEngine {
   private lastHudEmit = 0;
   private lastSaveTime = 0;
   private lastRenderTickMs = 0;
+  private multiplayerMode = false;
+  private mpController: MultiplayerEngineBridge | null = null;
+  private mpEnteringVehicle = false;
   private onLoadingProgress: (p: LoadingProgress) => void;
   private onHudUpdate: (h: HudSnapshot) => void;
   private onSaveUpdate: (s: SaveData) => void;
@@ -743,6 +774,156 @@ export class Dark3DGameEngine {
     });
 
     this.syncPersonalGarageVehicle();
+  }
+
+  public setMultiplayerMode(
+    active: boolean,
+    controller?: MultiplayerEngineBridge | null,
+    snapshot?: {
+      selfId?: string;
+      players?: Array<{ id: string; x: number; y: number; z: number; yaw: number }>;
+      vehicles?: Array<{
+        id: string;
+        name: string;
+        variant: VehicleVariant;
+        isBike: boolean;
+        x: number;
+        z: number;
+        yaw: number;
+        paintHex: number;
+      }>;
+    } | null,
+  ): void {
+    if (this.currentVehicle) {
+      this.currentVehicle = null;
+      this.audio.updateVehicleEngine(false, 0);
+      this.playerGroup.visible = true;
+    }
+    this.isSitting = false;
+    this.isFlying = false;
+    this.mpEnteringVehicle = false;
+
+    this.multiplayerMode = active;
+    this.mpController = active ? controller || null : null;
+
+    // Clear existing vehicles cleanly
+    for (const v of this.vehicles) {
+      this.scene.remove(v.group);
+    }
+    this.vehicles = [];
+    this.garageVehicle = null;
+
+    if (active) {
+      if (this.mpController && this.assets && this.textures) {
+        this.mpController.attachScene(this.scene, this.assets, this.textures);
+      }
+      this.spawnSharedMultiplayerVehicles(snapshot?.vehicles || []);
+      const self = snapshot?.players?.find((p) => p.id === snapshot?.selfId);
+      if (self) {
+        this.playerPos.set(self.x, self.y, self.z);
+        this.playerYaw = self.yaw;
+      } else {
+        this.playerPos.set(0, 0.11, 16);
+        this.playerYaw = Math.PI;
+      }
+      this.playerVelY = 0;
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.set(0, this.playerYaw, 0);
+      this.playerGroup.visible = true;
+      this.cameraYaw = this.playerYaw + Math.PI;
+      this.cameraMode = 'back';
+      this.cameraDist = 6.2 * this.zoomLevel;
+    } else {
+      this.spawnVehicles();
+      this.playerPos.set(
+        this.saveData.playerPos.x,
+        this.saveData.playerPos.y,
+        this.saveData.playerPos.z,
+      );
+      this.playerYaw = this.saveData.playerPos.yaw;
+      this.playerVelY = 0;
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.set(0, this.playerYaw, 0);
+      this.playerGroup.visible = true;
+    }
+    this.emitHud();
+  }
+
+  public syncMultiplayerVehicles(
+    vehicles: Array<{
+      id: string;
+      name: string;
+      variant: VehicleVariant;
+      isBike: boolean;
+      x: number;
+      z: number;
+      yaw: number;
+      paintHex: number;
+    }>,
+  ): void {
+    if (!this.multiplayerMode) return;
+    if (this.currentVehicle) {
+      const stillExists = vehicles.some((v) => v.id === this.currentVehicle?.id);
+      if (!stillExists) {
+        this.currentVehicle = null;
+        this.playerGroup.visible = true;
+      }
+    }
+    const existingIds = new Set(this.vehicles.map((v) => v.id));
+    if (existingIds.size === vehicles.length && vehicles.every((v) => existingIds.has(v.id))) {
+      return;
+    }
+    for (const v of this.vehicles) {
+      this.scene.remove(v.group);
+    }
+    this.vehicles = [];
+    this.spawnSharedMultiplayerVehicles(vehicles);
+  }
+
+  private spawnSharedMultiplayerVehicles(
+    serverVehicles: Array<{
+      id: string;
+      name: string;
+      variant: VehicleVariant;
+      isBike: boolean;
+      x: number;
+      z: number;
+      yaw: number;
+      paintHex: number;
+    }>,
+  ): void {
+    if (!this.assets || !this.textures) return;
+    for (const sp of serverVehicles) {
+      const isBike =
+        sp.variant === 'sport_bike' || sp.variant === 'super_bike' || sp.variant === 'dirt_bike';
+      this.spawnVehicleEntity({
+        id: sp.id,
+        name: sp.name,
+        variant: sp.variant,
+        x: sp.x,
+        z: sp.z,
+        yaw: sp.yaw,
+        paintHex: sp.paintHex ?? 0xb91c1c,
+        accentHex: 0x38bdf8,
+        maxSpeed:
+          sp.variant === 'super_bike'
+            ? 46
+            : sp.variant === 'hyper'
+              ? 42
+              : sp.variant === 'sport_bike'
+                ? 38
+                : sp.variant === 'coupe'
+                  ? 34
+                  : sp.variant === 'dirt_bike'
+                    ? 33
+                    : sp.variant === 'sedan'
+                      ? 28
+                      : 25,
+        accel: isBike ? 25 : sp.variant === 'hyper' ? 22 : sp.variant === 'coupe' ? 17 : 14,
+        aiCruise: false,
+        isPersonalGarageCar: false,
+      });
+    }
   }
 
   public syncPersonalGarageVehicle(): void {
@@ -1833,10 +2014,20 @@ export class Dark3DGameEngine {
       }
     }
     if (bestVeh) {
+      const driverName =
+        this.multiplayerMode && this.mpController
+          ? this.mpController.vehicleSync.isVehicleOccupiedByOther(bestVeh.id, this.mpController.selfId)
+            ? this.mpController.vehicleSync.getOccupiedLabel(bestVeh.id)
+            : null
+          : null;
       return {
         type: bestVeh.isBike ? 'bike' : 'car',
         id: bestVeh.id,
-        label: bestVeh.isBike ? `Ride ${bestVeh.name}` : `Enter ${bestVeh.name}`,
+        label: driverName
+          ? `Driven by ${driverName}`
+          : bestVeh.isBike
+            ? `Ride ${bestVeh.name}`
+            : `Enter ${bestVeh.name}`,
       };
     }
 
@@ -1858,6 +2049,29 @@ export class Dark3DGameEngine {
   }
 
   private enterVehicle(car: VehicleEntity): void {
+    if (this.multiplayerMode && this.mpController) {
+      if (this.mpEnteringVehicle) return;
+      this.mpEnteringVehicle = true;
+      this.mpController
+        .requestEnterVehicle(car.id)
+        .then((res) => {
+          this.mpEnteringVehicle = false;
+          if (this.disposed || !this.multiplayerMode) return;
+          if (!res.ok) {
+            this.onNotify(res.error || 'Vehicle is occupied by another player!', 'warn');
+            return;
+          }
+          this.completeEnterVehicle(car);
+        })
+        .catch(() => {
+          this.mpEnteringVehicle = false;
+        });
+      return;
+    }
+    this.completeEnterVehicle(car);
+  }
+
+  private completeEnterVehicle(car: VehicleEntity): void {
     this.isSitting = false;
     this.isCrouching = false;
     this.isProne = false;
@@ -1890,6 +2104,14 @@ export class Dark3DGameEngine {
     this.playerGroup.visible = true;
     this.cameraMode = 'back';
     this.cameraDist = 6.2 * this.zoomLevel;
+
+    if (this.multiplayerMode && this.mpController) {
+      this.mpController.notifyExitVehicle({
+        x: this.playerPos.x,
+        y: this.playerPos.y,
+        z: this.playerPos.z,
+      });
+    }
   }
 
   private collectLootCrate(loot: LootItem): void {
@@ -2292,7 +2514,18 @@ export class Dark3DGameEngine {
     }
 
     this.updateDoors(dt);
-    this.updateAiVehicles(dt);
+    if (this.multiplayerMode && this.mpController) {
+      this.mpController.updateFrame(dt, {
+        vehicles: this.vehicles,
+        currentVehicle: this.currentVehicle,
+        playerPos: this.playerPos,
+        playerYaw: this.playerYaw,
+        activePlayerAnim: this.activePlayerAnim,
+        brakingNow: Boolean(this.input.brake || this.input.reverse || this.input.handbrake),
+      });
+    } else {
+      this.updateAiVehicles(dt);
+    }
     this.updateNpcs(dt, true);
     this.updateBolts(dt);
     this.updateBlastSpheres(dt);
@@ -3069,6 +3302,11 @@ export class Dark3DGameEngine {
         blips.push({ x: npc.x, z: npc.z, kind: 'npc' });
       }
     }
+    if (this.multiplayerMode && this.mpController) {
+      for (const rp of this.mpController.playerSync.remotePlayers.values()) {
+        blips.push({ x: rp.x, z: rp.z, kind: 'remote_player' });
+      }
+    }
     if (this.world) {
       for (const p of this.world.pickups) {
         if (p.cooldown <= 0) blips.push({ x: p.x, z: p.z, kind: 'pickup' });
@@ -3202,6 +3440,10 @@ export class Dark3DGameEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
+    if (this.multiplayerMode && this.mpController) {
+      this.mpController.leaveWorld({ skipApi: true }).catch(() => {});
+      this.mpController = null;
+    }
     this.persistSave();
     this.audio.dispose();
     this.world?.dispose();

@@ -391,9 +391,9 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
 
           {showAssets && (
             <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-[#07080d] p-2.5 text-[11px]">
-              {diagnostics.map((item) => (
+              {diagnostics.map((item, idx) => (
                 <div
-                  key={item.key}
+                  key={`${item.key}-${idx}`}
                   className="flex items-start justify-between gap-2 border-b border-slate-800/60 pb-1.5 last:border-none last:pb-0"
                 >
                   <div className="min-w-0">
